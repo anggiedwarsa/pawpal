@@ -20,7 +20,7 @@ use crate::platform;
 /// How far ahead (seconds) the calendar is read: enough for today's agenda and the next meeting.
 const READ_AHEAD: f64 = 16.0 * 3600.0;
 /// The user counts as at the computer when they've touched the mouse or keyboard this recently (seconds).
-const ACTIVE: f64 = 120.0;
+pub(super) const ACTIVE: f64 = 120.0;
 /// A call seen this recently (seconds) is still going.
 const IN_CALL: f64 = 30.0;
 /// Longest to-do kept (characters).
@@ -173,7 +173,7 @@ impl App {
 
         if self.has_calendar() && settings::morning_agenda() && (5.0..12.0).contains(&hour) && self.workday.agenda_day != Some(today) {
             self.workday.agenda_day = Some(today);
-            return self.world.remind(&workday::agenda_text(&events, now, hour, settings::todos().len()));
+            return self.world.remind(&workday::agenda_text(&events, now, hour, self.open_todos()));
         }
         if self.has_calendar() && settings::focus_offers() && (7.0..20.0).contains(&hour) {
             if let Some(next) = workday::free_gap(&events, now).filter(|n| self.workday.offered_before.as_ref() != Some(&n.id)) {
@@ -195,7 +195,7 @@ impl App {
         let Some(wrap) = settings::wrap_up() else { return };
         if (wrap as f64..wrap as f64 + 2.0).contains(&hour) && self.workday.wrap_day != Some(today) {
             self.workday.wrap_day = Some(today);
-            return self.world.remind(&workday::wrap_up_text(&stats(&self.workday.today), settings::todos().len()));
+            return self.world.remind(&workday::wrap_up_text(&stats(&self.workday.today), self.open_todos()));
         }
         if workday::past_bedtime(hour, self.world.bedtime) && self.world.since_key < 60.0 && now - self.workday.late_nudge > 12.0 * 3600.0 {
             self.workday.late_nudge = now;
@@ -278,7 +278,7 @@ impl App {
     /// The pet out with a heads-up was clicked, and it offered something.
     pub(super) fn clicked_action(&mut self, action: ClickAction) {
         match action {
-            ClickAction::Join(url) => platform::open(url),
+            ClickAction::Join(url) | ClickAction::Open(url) => platform::open(url),
             ClickAction::FocusUntil(until) => {
                 let now = now_secs();
                 if until < now + 60.0 { return }

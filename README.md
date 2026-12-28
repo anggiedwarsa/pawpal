@@ -25,6 +25,12 @@ chases balls and butterflies, eats from its bowl and keeps you company while you
 - **Wrap-up**: pick a time (5, 6 or 7 PM) under ⚙️ Settings → 🌇 Wrap-Up Reminder and a pet tells you to wrap up, with the day's meetings and focus time. Still working well past bedtime? A pet suggests calling it a night.
 - **Weekly summary**: on Friday afternoon (at your wrap-up time, or 4 PM), a pet sums up the week: meetings, focus time, breaks and to-dos done. Each day's tally is kept for two weeks in the settings file. Turn it off with 📊 Weekly Summary on Fridays under ⚙️ Settings.
 - **Low battery heads-ups**: on a laptop running on battery, a pet comes out at 10% and again at 5% to ask you to plug in.
+- **News from your tools**: under ⚙️ Settings → 🔌 Connections, pick who your pets listen to. News that isn't urgent waits until you're done focusing, in a call, watching something or away, nothing shows while you share your screen, and the last ten are in the tray menu under 📬 Updates. Click the pet to open the page.
+  - 🤖 **Claude Code**: a pet says when Claude needs your OK or has finished while you're doing something else. Ticking it adds a hook to Claude Code's settings file (a copy of the file is kept next to it); unticking takes it out.
+  - 🐙 **GitHub** and 🦊 **Forgejo** (or Gitea, any number of servers): reviews asked of you, mentions, assignments and failed checks. GitHub needs a classic token with the `notifications` scope; Forgejo one that can read `issue` and `repository`. On Forgejo, checks are followed for your three newest open pull requests.
+  - ✅ **Apple Reminders** (macOS) and **Todoist**: a pet comes out when a task with a time is due, and today's tasks are listed under 📝 To-Dos. PawPal only reads them.
+  - ☔ **Weather**: type your town for a heads-up up to two hours before rain or snow, and drops or flakes over the Dock while it's coming down. Weather data by [Open-Meteo.com](https://open-meteo.com/) (CC BY 4.0).
+  - **Anything else**: any script can have a pet say something with [`pawpal --say`](#tell-your-pet-something).
 - **Your own reminders**: tray menu → ⏰ Remind Me…, type what and when ("20 min", "1h 30m", "3:30 pm", up to a day ahead), and a pet comes out to tell you, the same way as for a calendar event. They survive a restart; cancel one from ⏰ Upcoming Reminders. Works on every platform.
 - **Break nudges**: after 50 minutes at the computer (or 25 or 90, or off, under ⚙️ Settings → 🧘 Break Reminders), a pet comes to the middle of the screen and suggests a stretch, some water or a breath away from the screen. Five minutes without touching the keyboard or mouse counts as a break, and nudges wait while something plays full screen.
 - **Focus mode**: tray menu → 🎯 Focus for 25, 50 or 90 minutes. The pets curl up in bed and leave you be (no break nudges), then wake and one comes to say well done. Calendar heads-ups and your own reminders still come through.
@@ -52,6 +58,7 @@ chases balls and butterflies, eats from its bowl and keeps you company while you
 | Right-click pet menu | ✅ | ✅ | via the tray menu |
 | Background removal | edge flood-fill | edge flood-fill | edge flood-fill |
 | Calendar heads-ups | Calendar app accounts (asks for access once), or an iCal link | iCal link | iCal link |
+| Tasks that are due | Apple Reminders (asks for access once), Todoist | Todoist | Todoist |
 | Full-screen detection | a front-app window covers the screen | foreground window covers its monitor | `_NET_WM_STATE_FULLSCREEN` |
 
 On Wayland sessions PawPal runs through XWayland, because Wayland doesn't let apps place their windows.
@@ -106,7 +113,20 @@ pawpal --import-pet Mochi.pawpal
 ```
 
 Clips are stored in `<data dir>/PawPal/Skins/<pet>/<action>/` (on macOS, `~/Library/Application Support/PawPal/Skins`).
-Settings are in `<config dir>/PawPal/settings.json`. On macOS, settings from the old Swift version are carried over automatically.
+Settings are in `<config dir>/PawPal/settings.json`, which on macOS and Linux only you can read, since it also holds the tokens for your connections. On macOS, settings from the old Swift version are carried over automatically.
+
+### Tell your pet something
+
+While PawPal is running, any program on your computer can have a pet come out and say something:
+
+```sh
+pawpal --say "Build finished ✅"
+pawpal --say "Deploy failed" --open https://ci.example.com/42 --urgent
+cargo test; pawpal --say "Tests are done"
+```
+
+`--open` is the web page that clicking the pet opens, and `--urgent` comes through focus time and calls instead of waiting.
+On macOS, `pawpal` is inside the app, so give it a short name first: `alias pawpal=/Applications/PawPal.app/Contents/MacOS/PawPal`.
 
 ### Make your own kind of pet
 

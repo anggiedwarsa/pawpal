@@ -12,6 +12,7 @@ fn the_calendar_has_its_touches() {
     assert_eq!(touch(4, 2, 12.0), Some(Touch::Blossoms));
     assert_eq!(touch(10, 31, 9.0), Some(Touch::Halloween));
     assert_eq!(touch(7, 14, 12.0), None);
+    assert_eq!((Touch::Rain.bits(), Touch::Rain.line(7)), (&["💧"][..], "🌧️ It's raining out there!"));
 }
 
 #[test]

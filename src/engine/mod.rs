@@ -10,12 +10,15 @@ pub mod focus;
 pub mod greet;
 mod interaction;
 pub mod laser;
+pub mod news;
 mod perch;
 mod play;
 mod props_physics;
 pub mod rhythm;
 pub mod seasons;
+pub mod tasks;
 pub mod tricks;
+pub mod weather;
 pub mod workday;
 mod world;
 

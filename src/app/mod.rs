@@ -4,6 +4,7 @@
 mod import_flow;
 mod menus;
 mod pointer;
+mod sources;
 mod workday;
 
 use std::collections::{BTreeMap, HashMap};
@@ -145,6 +146,7 @@ pub struct App {
     login_enabled: Option<bool>,
     next_id: u64,
     workday: workday::Workday,
+    sources: sources::Sources,
     breaks: BreakTimer,
     presence: Presence,
     /// When focus mode ends (seconds since the epoch).
@@ -217,6 +219,7 @@ pub fn run() {
         update_rx: None,
         next_update_check: 0.0,
         workday: workday::Workday::default(),
+        sources: sources::Sources::default(),
         breaks: BreakTimer::default(),
         presence: Presence::default(),
         focus_until: None,
@@ -432,6 +435,7 @@ impl App {
             }
             self.check_for_updates();
             self.poll_calendar_feed();
+            self.poll_sources();
         }
         self.poll_import();
         self.handle_menu_events(el);
@@ -613,7 +617,8 @@ impl App {
         (w.hour, w.bedtime) = (platform::local_hour(), settings::bedtime());
         let (month, day) = platform::local_date();
         w.month = month;
-        w.touch = if settings::seasonal() { touch(month, day, w.hour) } else { None };
+        // Real rain or snow, where the weather is followed, goes before the season's.
+        w.touch = self.sources.touch().or_else(|| settings::seasonal().then(|| touch(month, day, w.hour)).flatten());
     }
 
     /// Every couple of seconds: whether music is playing. A call's sound doesn't count, and music counts as
@@ -881,6 +886,14 @@ impl App {
             Command::ToggleLateNudges => settings::set_late_nudges(!settings::late_nudges()),
             Command::ToggleWeekly => settings::set_weekly_summary(!settings::weekly_summary()),
             Command::SetCalendarLink => self.set_calendar_link(),
+            Command::ToggleClaude => self.toggle_claude(),
+            Command::ConnectGitHub => self.connect_github(),
+            Command::ConnectForgejo => self.connect_forgejo(),
+            Command::DisconnectForge(name) => self.disconnect_forge(&name),
+            Command::ConnectTodoist => self.connect_todoist(),
+            Command::DisconnectTodoist => self.disconnect_todoist(),
+            Command::ToggleReminders => self.toggle_reminders(),
+            Command::SetTown => self.set_town(),
             Command::WrapUp(h) => settings::set_wrap_up(h),
             Command::BreakEvery(n) => settings::set_break_every(n),
             Command::Bedtime(h) => {
@@ -899,7 +912,7 @@ impl App {
                 settings::set_check_updates(!settings::check_updates());
                 self.next_update_check = 0.0;
             }
-            Command::OpenUpdate(url) => platform::open(url),
+            Command::OpenPage(url) => platform::open(url),
             Command::About => self.about(),
             Command::Quit => {
                 self.save_pets();
@@ -1114,4 +1127,4 @@ fn paw_icon() -> tray_icon::Icon {
 }
 
 /// Seconds since the epoch.
-pub(super) fn now_secs() -> f64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64()) }
+pub fn now_secs() -> f64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64()) }

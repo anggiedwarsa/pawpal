@@ -13,7 +13,7 @@ mod testing;
 
 use std::path::Path;
 
-use data::{clip_importer, pet_share, sheet_importer, skin};
+use data::{claude_code, clip_importer, inbox, pet_share, sheet_importer, skin};
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
@@ -35,6 +35,20 @@ fn main() {
     if let Some(i) = args.iter().position(|a| a == "--import-pet").filter(|i| i + 1 < args.len()) {
         let result = pet_share::import(Path::new(&args[i + 1]), &skin::root());
         finish(result.map(|name| format!("Imported {name}. Adopt it from ➕ Adopt / Import a Pet in the 🐾 menu.")));
+    }
+
+    // `pawpal --say "Build finished ✅" --open https://…` has a pet of the running app tell the user something.
+    if args.iter().any(|a| a == "--say") {
+        let told = inbox::parse_say(&args[1..], app::now_secs()).and_then(|n| inbox::leave(&inbox::dir(), &n));
+        if let Err(e) = &told { eprintln!("PawPal: {e}") }
+        std::process::exit(told.is_err() as i32)
+    }
+
+    // What Claude Code runs when it's waiting for the user (see data/claude_code.rs). It never fails or prints
+    // anything, so it can't get in Claude Code's way.
+    if args.iter().any(|a| a == "--claude-hook") {
+        if let Some(n) = claude_code::read_hook(std::io::stdin(), app::now_secs()) { let _ = inbox::leave(&inbox::dir(), &n); }
+        return
     }
 
     app::run();

@@ -13,6 +13,8 @@ pub enum Touch {
     Blossoms,
     Halloween,
     NewYear,
+    /// Only when it's really raining (see weather.rs), not by the date.
+    Rain,
 }
 
 /// Seconds between flurries, and how long one lasts.
@@ -44,6 +46,7 @@ impl Touch {
             Touch::Blossoms => &["🌸", "🌼"],
             Touch::Halloween => &["🦇", "🎃", "👻"],
             Touch::NewYear => &["🎉", "🎊", "✨"],
+            Touch::Rain => &["💧"],
         }
     }
 
@@ -56,6 +59,7 @@ impl Touch {
             Touch::Halloween => "🎃 Boo! Happy Halloween!",
             Touch::NewYear if month == 1 => "🎉 Happy New Year!",
             Touch::NewYear => "🎉 Almost New Year!",
+            Touch::Rain => "🌧️ It's raining out there!",
         }
     }
 }

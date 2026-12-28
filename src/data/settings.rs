@@ -1,11 +1,14 @@
 //! User preferences, stored as JSON in the platform's config folder.
 
 use std::collections::BTreeSet;
-use std::path::PathBuf;
+use std::io::Write;
+use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex, MutexGuard};
 
 use serde::{Deserialize, Serialize};
 
+use super::forge::ForgeAccount;
+use super::weather::Town;
 use crate::domain::{Coat, Species};
 use crate::engine::alarms::Alarm;
 use crate::engine::breaks::DEFAULT_BREAK_EVERY;
@@ -107,6 +110,14 @@ struct Prefs {
     todos: Vec<Todo>,
     /// The last couple of weeks' tallies, oldest first.
     days: Vec<DayRecord>,
+    /// GitHub and Forgejo accounts whose news the pets tell.
+    forges: Vec<ForgeAccount>,
+    /// Where to follow the weather; none is off.
+    town: Option<Town>,
+    /// Tasks due in the Reminders app are told (macOS).
+    reminders: bool,
+    /// The API token for Todoist, when its tasks are told.
+    todoist: Option<String>,
     /// Ghostty's character cell (points), learned from its screen text since it doesn't report the caret.
     terminal_cell: Option<(f64, f64)>,
 }
@@ -141,6 +152,10 @@ impl Default for Prefs {
             last_weekly: None,
             todos: Vec::new(),
             days: Vec::new(),
+            forges: Vec::new(),
+            town: None,
+            reminders: false,
+            todoist: None,
             terminal_cell: None,
         }
     }
@@ -182,8 +197,21 @@ fn update(f: impl FnOnce(&mut Prefs)) {
         let _ = std::fs::create_dir_all(dir);
     }
     if let Ok(text) = serde_json::to_string_pretty(&*p) {
-        let _ = std::fs::write(file, text);
+        let _ = write_private(&file, &text);
     }
+}
+
+/// Writes a file only the user can read, since the settings can hold tokens and private links.
+fn write_private(file: &Path, text: &str) -> std::io::Result<()> {
+    let mut open = std::fs::OpenOptions::new();
+    open.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut open, 0o600);
+    let mut f = open.open(file)?;
+    // A file from before this was so keeps its old permissions when opened.
+    #[cfg(unix)]
+    f.set_permissions(std::os::unix::fs::PermissionsExt::from_mode(0o600))?;
+    f.write_all(text.as_bytes())
 }
 
 pub fn scale() -> f64 { let v = prefs().scale; if v > 0.0 { v } else { 1.1 } }
@@ -255,6 +283,21 @@ pub fn save_day(day: DayRecord) {
         p.days.drain(..extra);
     })
 }
+pub fn forges() -> Vec<ForgeAccount> { prefs().forges.clone() }
+/// Adds an account, in place of an earlier one on the same server.
+pub fn add_forge(a: ForgeAccount) {
+    update(|p| {
+        p.forges.retain(|f| f.name() != a.name());
+        p.forges.push(a);
+    })
+}
+pub fn remove_forge(name: &str) { update(|p| p.forges.retain(|f| f.name() != name)) }
+pub fn town() -> Option<Town> { prefs().town.clone() }
+pub fn set_town(v: Option<Town>) { update(|p| p.town = v) }
+pub fn reminders() -> bool { prefs().reminders }
+pub fn set_reminders(v: bool) { update(|p| p.reminders = v) }
+pub fn todoist() -> Option<String> { prefs().todoist.clone() }
+pub fn set_todoist(v: Option<String>) { update(|p| p.todoist = v) }
 pub fn terminal_cell() -> Option<(f64, f64)> { prefs().terminal_cell }
 pub fn set_terminal_cell(v: Option<(f64, f64)>) { update(|p| p.terminal_cell = v) }
 
