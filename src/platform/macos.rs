@@ -536,18 +536,19 @@ fn ax_value<T: Default>(v: CFTypeRef, kind: u32) -> Option<T> {
 
 thread_local! {
     static EVENTS: std::cell::OnceCell<Option<objc2::rc::Retained<objc2_event_kit::EKEventStore>>> = const { std::cell::OnceCell::new() };
+    /// Made only once tasks are asked for.
+    static REMINDERS: std::cell::OnceCell<objc2::rc::Retained<objc2_event_kit::EKEventStore>> = const { std::cell::OnceCell::new() };
 }
 
 /// Calendar heads-ups work here: events come from the Calendar app's accounts (iCloud, Google, Exchange…).
 pub fn has_calendar() -> bool { true }
 
-/// macOS ends any app that asks for calendar access without saying why in its Info.plist,
+/// macOS ends any app that asks for calendar (or Reminders) access without saying why in its Info.plist,
 /// so a bare binary (cargo run) never asks.
-fn can_ask_for_calendar() -> bool {
-    objc2_foundation::NSBundle::mainBundle()
-        .objectForInfoDictionaryKey(&NSString::from_str("NSCalendarsFullAccessUsageDescription"))
-        .is_some()
-}
+fn can_ask_for_calendar() -> bool { says_why("NSCalendarsFullAccessUsageDescription") }
+
+/// Whether the app's Info.plist has this explanation of why it asks for something.
+fn says_why(key: &str) -> bool { objc2_foundation::NSBundle::mainBundle().objectForInfoDictionaryKey(&NSString::from_str(key)).is_some() }
 
 /// Events overlapping the stretch from `back` seconds ago to `within` seconds from now. The first call asks
 /// for calendar access; until it's granted (or if it's refused) there are none.
@@ -593,6 +594,64 @@ pub fn calendar_events(back: f64, within: f64) -> Vec<crate::domain::CalendarEve
                 .collect()
         }
     })
+}
+
+/// Tasks can be read from the Reminders app.
+pub fn has_reminders() -> bool { says_why("NSRemindersFullAccessUsageDescription") }
+
+fn reminders_status() -> objc2_event_kit::EKAuthorizationStatus {
+    unsafe { objc2_event_kit::EKEventStore::authorizationStatusForEntityType(objc2_event_kit::EKEntityType::Reminder) }
+}
+
+/// The user has said no to Reminders access, so only System Settings can turn it on.
+pub fn reminders_refused() -> bool {
+    use objc2_event_kit::EKAuthorizationStatus as Status;
+    !matches!(reminders_status(), Status::NotDetermined | Status::FullAccess)
+}
+
+/// Looks up open tasks due from `from` to `to` (seconds since the epoch) and hands them to `done`, on another
+/// thread. The first call asks for access instead; until it's granted nothing is handed over.
+pub fn fetch_reminders(from: f64, to: f64, done: impl Fn(Vec<crate::domain::Task>) + Send + 'static) {
+    use objc2_event_kit::{EKAuthorizationStatus, EKEntityType, EKEventStore, EKReminder};
+    use objc2_foundation::{NSArray, NSDate, NSObjectProtocol};
+    if !has_reminders() { return }
+    REMINDERS.with(|cell| {
+        let store = cell.get_or_init(|| unsafe { EKEventStore::new() });
+        let status = reminders_status();
+        if status == EKAuthorizationStatus::NotDetermined {
+            let answered = block2::RcBlock::new(|_granted: objc2::runtime::Bool, _err: *mut objc2_foundation::NSError| {});
+            let ptr = block2::RcBlock::as_ptr(&answered);
+            unsafe {
+                if store.respondsToSelector(objc2::sel!(requestFullAccessToRemindersWithCompletion:)) {
+                    store.requestFullAccessToRemindersWithCompletion(ptr);
+                } else {
+                    // macOS 13, which has only the older request.
+                    #[allow(deprecated)]
+                    store.requestAccessToEntityType_completion(EKEntityType::Reminder, ptr);
+                }
+            }
+            return;
+        }
+        if status != EKAuthorizationStatus::FullAccess { return }
+        let found = block2::RcBlock::new(move |list: *mut NSArray<EKReminder>| {
+            // SAFETY: EventKit passes an array that lives as long as this call, or null.
+            let list = unsafe { list.as_ref() };
+            done(list.map_or_else(Vec::new, |l| l.iter().map(|r| task(&r)).collect()));
+        });
+        unsafe {
+            let (from, to) = (NSDate::dateWithTimeIntervalSince1970(from), NSDate::dateWithTimeIntervalSince1970(to));
+            let query = store.predicateForIncompleteRemindersWithDueDateStarting_ending_calendars(Some(&from), Some(&to), None);
+            store.fetchRemindersMatchingPredicate_completion(&query, &found);
+        }
+    })
+}
+
+fn task(r: &objc2_event_kit::EKReminder) -> crate::domain::Task {
+    use objc2_foundation::{NSCalendar, NSDateComponentUndefined};
+    let (id, title, due) = unsafe { (r.calendarItemIdentifier().to_string(), r.title().to_string(), r.dueDateComponents()) };
+    // Without an hour it's due some time that day.
+    let due = due.filter(|d| d.hour() != NSDateComponentUndefined).and_then(|d| NSCalendar::currentCalendar().dateFromComponents(&d)).map(|d| d.timeIntervalSince1970());
+    crate::domain::Task { id: format!("reminders:{id}"), title, due, link: None }
 }
 
 /// A 32-bit Core Audio property of an audio object (1 is the system object).

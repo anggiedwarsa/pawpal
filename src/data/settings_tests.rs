@@ -12,6 +12,7 @@ fn missing_keys_take_defaults() {
     assert!(p.morning_agenda && p.focus_offers && p.back_to_back && p.calendar_url.is_none());
     assert_eq!(p.wrap_up, None, "no wrap-up unless a time is picked");
     assert!(p.late_nudges && p.weekly_summary && p.todos.is_empty() && p.days.is_empty());
+    assert!(p.forges.is_empty() && p.town.is_none() && !p.reminders && p.todoist.is_none(), "nothing is connected unless asked");
 }
 
 #[test]
@@ -52,6 +53,34 @@ fn day_tallies_replace_the_same_day_and_keep_two_weeks() {
     assert_eq!(days.len(), KEEP_DAYS);
     assert_eq!(days.first().map(|d| d.date.as_str()), Some("2026-10-07"), "the oldest are forgotten");
     assert_eq!(days.last().map(|d| (d.date.as_str(), d.breaks)), Some(("2026-10-20", 99)), "a day is saved once, latest wins");
+}
+
+#[test]
+fn connections_are_saved_where_only_the_user_can_read_them() {
+    add_forge(ForgeAccount::github("old"));
+    add_forge(ForgeAccount::forgejo("scm.example.com", "t").unwrap());
+    add_forge(ForgeAccount::github("new"));
+    let saved: Prefs = serde_json::from_str(&std::fs::read_to_string(path()).unwrap()).unwrap();
+    assert_eq!(saved.forges.iter().map(|f| (f.name(), f.token.as_str())).collect::<Vec<_>>(), [("scm.example.com".into(), "t"), ("GitHub".into(), "new")]);
+    remove_forge("GitHub");
+    remove_forge("scm.example.com");
+    assert!(forges().is_empty());
+    set_town(Some(Town { name: "Paris".into(), lat: 48.85, lon: 2.35 }));
+    set_todoist(Some("t".into()));
+    set_reminders(true);
+    assert_eq!((town().map(|t| t.name), todoist(), reminders()), (Some("Paris".into()), Some("t".into()), true));
+    (set_town(None), set_todoist(None), set_reminders(false));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let file = path().with_file_name("open.json");
+        std::fs::write(&file, "old and longer").unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).unwrap();
+        write_private(&file, "new").unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "new");
+        assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(std::fs::metadata(path()).unwrap().permissions().mode() & 0o777, 0o600);
+    }
 }
 
 #[test]

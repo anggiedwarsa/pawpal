@@ -162,6 +162,11 @@ pub fn lift_subject(_img: &RgbaImage) -> Option<Option<RgbaImage>> { None }
 pub fn has_calendar() -> bool { false }
 pub fn calendar_events(_back: f64, _within: f64) -> Vec<crate::domain::CalendarEvent> { Vec::new() }
 
+/// No to-do app to read here.
+pub fn has_reminders() -> bool { false }
+pub fn reminders_refused() -> bool { false }
+pub fn fetch_reminders(_from: f64, _to: f64, _done: impl Fn(Vec<crate::domain::Task>) + Send + 'static) {}
+
 /// Whether a sound card has a capture ('c') or playback ('p') stream running, from /proc/asound. PulseAudio and
 /// PipeWire keep a device running while any app uses it and suspend it soon after.
 fn alsa_running(kind: char) -> bool {

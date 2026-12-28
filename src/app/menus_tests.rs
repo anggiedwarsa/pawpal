@@ -79,11 +79,11 @@ fn upcoming_reminders_are_listed_soonest_first_and_cancel_when_chosen() {
 
 #[test]
 fn settings_are_all_in_one_submenu() {
-    let t = titles(&settings_items(Some(true)));
-    for s in ["Size", "Walk Area", "Free Will (auto activities)", "🙈 Avoid My Cursor", "🌙 Bedtime", "🎵 Dance to Music", "✨ Seasonal Touches", "🧘 Break Reminders", "🌇 Wrap-Up Reminder", "📊 Weekly Summary on Fridays", "📅 Calendar", "📞 Focus During Calls", "Launch at Login", "Check for Updates"] {
+    let t = titles(&settings_items(Some(true), vec![]));
+    for s in ["Size", "Walk Area", "Free Will (auto activities)", "🙈 Avoid My Cursor", "🌙 Bedtime", "🎵 Dance to Music", "✨ Seasonal Touches", "🧘 Break Reminders", "🌇 Wrap-Up Reminder", "📊 Weekly Summary on Fridays", "📅 Calendar", "🔌 Connections", "📞 Focus During Calls", "Launch at Login", "Check for Updates"] {
         assert!(t.contains(&s.to_string()), "{s} is in Settings");
     }
-    assert!(!titles(&settings_items(None)).contains(&"Launch at Login".to_string()), "only where it can be set");
+    assert!(!titles(&settings_items(None, vec![])).contains(&"Launch at Login".to_string()), "only where it can be set");
 }
 
 #[test]
@@ -119,6 +119,27 @@ fn the_calendar_menu_asks_for_a_link_where_there_is_no_calendar() {
     for s in ["Heads-Ups (10, 5, 1 min before)", "☀️ Morning Agenda", "🎯 Offer Focus in Free Time", "💧 Back-to-Back Warnings", "⏰ Late & Over-Time Nudges"] {
         assert!(t.contains(&s.to_string()), "{s}");
     }
+}
+
+#[test]
+fn connections_offer_what_is_not_connected_yet() {
+    let t = titles(&connection_items(None, &[], None, false, None));
+    assert_eq!(t, ["🐙 Connect GitHub…", "🦊 Connect Forgejo…", "✅ Connect Todoist…", "☔ Weather…"], "no Claude Code or Reminders here");
+    let m = connection_items(Some(true), &["GitHub".into(), "scm.example.com".into()], Some(false), true, Some("Paris, France"));
+    assert!(m.contains(&check("🤖 Claude Code", true, Command::ToggleClaude)) && m.contains(&check("✅ Apple Reminders", false, Command::ToggleReminders)));
+    assert!(m.contains(&item("✖ Disconnect scm.example.com", Command::DisconnectForge("scm.example.com".into()))));
+    let t = titles(&m);
+    assert!(!t.contains(&"🐙 Connect GitHub…".to_string()) && t.contains(&"🦊 Connect Forgejo…".to_string()), "there can be several Forgejo servers");
+    assert!(t.contains(&"✖ Disconnect Todoist".to_string()) && t.contains(&"☔ Weather: Paris, France…".to_string()) && t.contains(&"Weather data by Open-Meteo.com".to_string()));
+}
+
+#[test]
+fn news_and_tasks_open_their_pages() {
+    let news = [Notice { text: "Build failed".into(), link: Some("https://a.com".into()), ..Default::default() }, Notice { text: "x".repeat(99), ..Default::default() }];
+    assert_eq!(news_items(&news), vec![item("Build failed", Command::OpenPage("https://a.com".into())), note("x".repeat(MAX_NEWS - 1) + "…")]);
+    let task = |due, link: Option<&str>| Task { id: "1".into(), title: "Buy milk".into(), due, link: link.map(String::from) };
+    let tasks = [task(None, Some("https://t.com")), task(Some(3600.0), None)];
+    assert_eq!(task_items(&tasks, 0.0, 14.0), vec![item("Buy milk", Command::OpenPage("https://t.com".into())), note("Buy milk — 3:00 PM")]);
 }
 
 #[test]

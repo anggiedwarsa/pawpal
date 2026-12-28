@@ -10,7 +10,7 @@ mod voice;
 
 pub use activity::Activity;
 pub use coat::{Coat, Recolor};
-pub use event::{CalendarEvent, ClickAction};
+pub use event::{shorten, web_link, CalendarEvent, ClickAction, Notice, Task};
 pub use pet::{Pet, Resume};
 pub use props::{same_level, Ball, Bowl, Butterfly, Particle};
 pub use species::Species;

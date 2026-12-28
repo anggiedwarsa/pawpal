@@ -9,7 +9,7 @@ use super::App;
 use crate::data::settings::{self, Todo, WalkArea};
 use crate::data::skin::{Skin, ACTIONS};
 use crate::domain::Activity::{self, *};
-use crate::domain::{Coat, Pet};
+use crate::domain::{shorten, Coat, Notice, Pet, Task};
 use crate::engine::alarms::{clock_label, Alarm};
 use crate::engine::breaks::BREAK_EVERY;
 use crate::engine::focus::FOCUS_FOR;
@@ -17,6 +17,9 @@ use crate::engine::rhythm::BEDTIMES;
 use crate::engine::tricks::Trick;
 use crate::engine::workday::WRAP_UP_AT;
 use crate::platform;
+
+/// Longest news or task shown in the menu (characters).
+const MAX_NEWS: usize = 70;
 
 /// What a menu item does when chosen.
 #[derive(Clone, Debug, PartialEq)]
@@ -66,12 +69,21 @@ pub enum Command {
     ToggleLateNudges,
     ToggleWeekly,
     SetCalendarLink,
+    ToggleClaude,
+    ConnectGitHub,
+    ConnectForgejo,
+    DisconnectForge(String),
+    ConnectTodoist,
+    DisconnectTodoist,
+    ToggleReminders,
+    SetTown,
     WrapUp(Option<u32>),
     BreakEvery(u32),
     Bedtime(Option<u32>),
     ToggleLogin,
     ToggleUpdates,
-    OpenUpdate(String),
+    /// Opens a web page: a newer release, some news, a task.
+    OpenPage(String),
     About,
     Quit,
 }
@@ -89,7 +101,7 @@ fn note(title: impl Into<String>) -> Node { Node::Item { title: title.into(), cm
 fn sub(title: impl Into<String>, children: Vec<Node>) -> Node { Node::Sub { title: title.into(), children } }
 
 /// Everything set once and left: how pets look and behave, then reminders and focus, then launching.
-fn settings_items(login_enabled: Option<bool>) -> Vec<Node> {
+fn settings_items(login_enabled: Option<bool>, connections: Vec<Node>) -> Vec<Node> {
     let mut m = Vec::new();
     let scale = settings::scale();
     m.push(sub(
@@ -121,6 +133,7 @@ fn settings_items(login_enabled: Option<bool>) -> Vec<Node> {
     m.push(check("✨ Seasonal Touches", settings::seasonal(), Command::ToggleSeasonal));
     m.push(Node::Sep);
     m.push(sub("📅 Calendar", calendar_items(platform::has_calendar(), settings::calendar_url().is_some())));
+    m.push(sub("🔌 Connections", connections));
     let every = settings::break_every();
     let mut breaks = vec![check("Off", every == 0, Command::BreakEvery(0))];
     breaks.extend(BREAK_EVERY.into_iter().map(|n| check(format!("Every {n} Minutes"), every == n, Command::BreakEvery(n))));
@@ -150,6 +163,48 @@ fn calendar_items(system: bool, linked: bool) -> Vec<Node> {
     ];
     if !system && !linked { m.push(note("Add your calendar's private iCal link to turn these on")) }
     m
+}
+
+/// Where news comes from. `claude` is whether Claude Code is connected (None: not installed), `forges` the names
+/// of the servers connected, and `reminders` whether the Reminders app is read (None: there isn't one).
+fn connection_items(claude: Option<bool>, forges: &[String], reminders: Option<bool>, todoist: bool, town: Option<&str>) -> Vec<Node> {
+    let mut m = Vec::new();
+    if let Some(on) = claude { m.push(check("🤖 Claude Code", on, Command::ToggleClaude)) }
+    if !forges.iter().any(|f| f == "GitHub") { m.push(item("🐙 Connect GitHub…", Command::ConnectGitHub)) }
+    m.push(item("🦊 Connect Forgejo…", Command::ConnectForgejo));
+    m.extend(forges.iter().map(|f| item(format!("✖ Disconnect {f}"), Command::DisconnectForge(f.clone()))));
+    m.push(Node::Sep);
+    if let Some(on) = reminders { m.push(check("✅ Apple Reminders", on, Command::ToggleReminders)) }
+    m.push(if todoist { item("✖ Disconnect Todoist", Command::DisconnectTodoist) } else { item("✅ Connect Todoist…", Command::ConnectTodoist) });
+    m.push(Node::Sep);
+    m.push(item(town.map_or("☔ Weather…".into(), |t| format!("☔ Weather: {t}…")), Command::SetTown));
+    if town.is_some() { m.push(item("Weather data by Open-Meteo.com", Command::OpenPage("https://open-meteo.com/".into()))) }
+    m
+}
+
+/// The latest news, newest first; choosing one opens its page.
+fn news_items<'a>(news: impl IntoIterator<Item = &'a Notice>) -> Vec<Node> {
+    news.into_iter()
+        .map(|n| match &n.link {
+            Some(url) => item(shorten(&n.text, MAX_NEWS), Command::OpenPage(url.clone())),
+            None => note(shorten(&n.text, MAX_NEWS)),
+        })
+        .collect()
+}
+
+/// Today's tasks from to-do apps; choosing one opens it there, where it can be ticked off.
+fn task_items<'a>(tasks: impl IntoIterator<Item = &'a Task>, now: f64, hour: f64) -> Vec<Node> {
+    tasks
+        .into_iter()
+        .map(|t| {
+            let title = shorten(&t.title, MAX_NEWS);
+            let title = t.due.map_or(title.clone(), |d| format!("{title} — {}", clock_label(d, now, hour)));
+            match &t.link {
+                Some(url) => item(title, Command::OpenPage(url.clone())),
+                None => note(title),
+            }
+        })
+        .collect()
 }
 
 /// Putting the pets away for a while, or bringing them back; `shortcut` is the global key, if it could be set up.
@@ -315,7 +370,16 @@ impl App {
             m.push(item("⏰ Remind Me…", Command::RemindMe));
             m.push(item("📝 Jot It Down…", Command::JotDown));
             let todos = settings::todos();
-            if !todos.is_empty() { m.push(sub(format!("📝 To-Dos ({})", todos.len()), todo_items(&todos))) }
+            let mut list = if todos.is_empty() { vec![] } else { todo_items(&todos) };
+            let tasks = task_items(self.sources.tasks(), super::now_secs(), platform::local_hour());
+            if !tasks.is_empty() {
+                if !list.is_empty() { list.push(Node::Sep) }
+                list.push(note("Today, from your to-do apps"));
+                list.extend(tasks);
+            }
+            if !list.is_empty() { m.push(sub(format!("📝 To-Dos ({})", self.open_todos()), list)) }
+            let news = news_items(&self.sources.news.recent);
+            if !news.is_empty() { m.push(sub("📬 Updates", news)) }
             match self.focus_until {
                 Some(until) => {
                     let left = ((until - super::now_secs()) / 60.0).ceil().max(1.0);
@@ -350,9 +414,13 @@ impl App {
         if platform::has_accessibility_setting() && !platform::accessibility_trusted() {
             m.push(item("Fit Dock & Avoid My Typing (allow Accessibility)…", Command::AllowAccessibility));
         }
-        m.push(sub("⚙️ Settings", settings_items(self.login_enabled)));
+        let forges: Vec<String> = settings::forges().iter().map(|f| f.name()).collect();
+        let reminders = platform::has_reminders().then(settings::reminders);
+        let town = settings::town().map(|t| t.name);
+        let connections = connection_items(self.sources.claude, &forges, reminders, settings::todoist().is_some(), town.as_deref());
+        m.push(sub("⚙️ Settings", settings_items(self.login_enabled, connections)));
         m.push(Node::Sep);
-        if let Some(r) = &self.update { m.push(item(format!("⬆️ Update to PawPal {}…", r.version), Command::OpenUpdate(r.url.clone()))) }
+        if let Some(r) = &self.update { m.push(item(format!("⬆️ Update to PawPal {}…", r.version), Command::OpenPage(r.url.clone()))) }
         m.push(item("About PawPal…", Command::About));
         m.push(item("Quit PawPal", Command::Quit));
         m

@@ -203,6 +203,11 @@ pub fn lift_subject(_img: &RgbaImage) -> Option<Option<RgbaImage>> { None }
 pub fn has_calendar() -> bool { false }
 pub fn calendar_events(_back: f64, _within: f64) -> Vec<crate::domain::CalendarEvent> { Vec::new() }
 
+/// No to-do app to read here.
+pub fn has_reminders() -> bool { false }
+pub fn reminders_refused() -> bool { false }
+pub fn fetch_reminders(_from: f64, _to: f64, _done: impl Fn(Vec<crate::domain::Task>) + Send + 'static) {}
+
 /// Whether some app is using the microphone or webcam right now, from the privacy settings' "in use" records:
 /// each app that used the device has a key whose LastUsedTimeStop is 0 while it still has it open.
 fn device_in_use(device: &str) -> bool {

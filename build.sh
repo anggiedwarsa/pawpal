@@ -45,6 +45,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>NSHighResolutionCapable</key><true/>
   <key>NSCalendarsFullAccessUsageDescription</key><string>Your pet tells you 10, 5 and 1 minute before an event starts.</string>
   <key>NSCalendarsUsageDescription</key><string>Your pet tells you 10, 5 and 1 minute before an event starts.</string>
+  <key>NSRemindersFullAccessUsageDescription</key><string>Your pet tells you when a task in Reminders is due.</string>
+  <key>NSRemindersUsageDescription</key><string>Your pet tells you when a task in Reminders is due.</string>
 </dict>
 </plist>
 PLIST
