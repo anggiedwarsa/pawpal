@@ -88,6 +88,11 @@ impl World {
         });
     }
 
+    /// Sends the pet that's out with this heads-up home, if there is one.
+    pub fn stop_telling(&mut self, text: &str) {
+        if let Some(i) = self.pets.iter().position(|p| p.is_telling(text)) { self.with_pet(i, |w, p| w.end_remind(p)) }
+    }
+
     /// Where the pet stands to give its heads-up: the middle of the screen.
     fn remind_spot(&self, p: &Pet) -> Point {
         pt(self.width / 2.0, ((self.height - self.ground - p.size.height) / 2.0).max(0.0))

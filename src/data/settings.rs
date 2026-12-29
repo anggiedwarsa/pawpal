@@ -118,6 +118,8 @@ struct Prefs {
     reminders: bool,
     /// The API token for Todoist, when its tasks are told.
     todoist: Option<String>,
+    /// Questions about the day are answered with Claude Code.
+    ask_claude: bool,
     /// Plugins that are turned on, by folder, with the fingerprint of the files the user approved.
     plugins: BTreeMap<String, String>,
     /// Ghostty's character cell (points), learned from its screen text since it doesn't report the caret.
@@ -158,6 +160,7 @@ impl Default for Prefs {
             town: None,
             reminders: false,
             todoist: None,
+            ask_claude: false,
             plugins: BTreeMap::new(),
             terminal_cell: None,
         }
@@ -301,6 +304,8 @@ pub fn reminders() -> bool { prefs().reminders }
 pub fn set_reminders(v: bool) { update(|p| p.reminders = v) }
 pub fn todoist() -> Option<String> { prefs().todoist.clone() }
 pub fn set_todoist(v: Option<String>) { update(|p| p.todoist = v) }
+pub fn ask_claude() -> bool { prefs().ask_claude }
+pub fn set_ask_claude(v: bool) { update(|p| p.ask_claude = v) }
 /// The fingerprint a plugin was approved with; None when it's off.
 pub fn plugin(id: &str) -> Option<String> { prefs().plugins.get(id).cloned() }
 pub fn set_plugin(id: &str, approved: Option<String>) {

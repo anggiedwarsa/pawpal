@@ -12,7 +12,7 @@ use crate::data::plugins::{self, Output, Plugin, Trouble};
 use crate::data::settings;
 use crate::data::weather::{self, Town};
 use crate::data::web::Failure;
-use crate::data::{claude_code, inbox, todoist};
+use crate::data::{claude, claude_code, inbox, todoist};
 use crate::domain::Activity::Remind;
 use crate::domain::{Notice, Task};
 use crate::engine::news::{Mood, News};
@@ -29,6 +29,12 @@ const FORECAST_LASTS: f64 = 2.0 * weather::REFRESH_EVERY;
 const TASK_LASTS: f64 = 10.0 * 60.0;
 /// A plugin that fails this many times in a row is mentioned; fewer may just be the network.
 const FAILS_TOLD: u32 = 3;
+
+/// What `Sources::answered` goes by.
+const WEATHER: &str = "weather";
+const TODOIST: &str = "todoist";
+const REMINDERS: &str = "reminders";
+fn plugin_key(id: &str) -> String { format!("plugin:{id}") }
 
 const GITHUB_HELP: &str = "Paste a personal access token (classic) with only the “notifications” scope.\n\nMake one on GitHub: Settings → Developer settings → Personal access tokens → Tokens (classic). GitHub doesn't let fine-grained tokens read notifications.";
 const FORGEJO_HELP: &str = "Your Forgejo (or Gitea) server's address, such as codeberg.org";
@@ -48,6 +54,8 @@ enum Answer {
     Plugin { id: String, name: String, result: Result<Output, Trouble> },
     /// The first run of a plugin the user just approved, with the fingerprint of its files.
     PluginAdded { id: String, name: String, approved: String, result: Result<Output, Trouble> },
+    /// Claude's answer to the user's question, or why there isn't one.
+    Claude(Result<String, String>),
 }
 
 pub struct Sources {
@@ -78,6 +86,8 @@ pub struct Sources {
     /// The last forecast and when it came.
     forecast: Option<(Forecast, f64)>,
     weather_told: Told,
+    /// When the weather, each to-do app and each plugin last answered, whatever it said (seconds since the epoch).
+    answered: HashMap<String, f64>,
     /// Whether Claude Code has PawPal's hook; None where it isn't installed. Kept so its settings aren't
     /// read every time the menu is made.
     pub(super) claude: Option<bool>,
@@ -108,6 +118,7 @@ impl Default for Sources {
             due: DueTasks::default(),
             forecast: None,
             weather_told: Told::default(),
+            answered: HashMap::new(),
             claude: claude_connected(),
         }
     }
@@ -119,11 +130,28 @@ impl Sources {
     /// Today's tasks from every to-do app.
     pub(super) fn tasks(&self) -> impl Iterator<Item = &Task> { self.todoist.iter().chain(&self.reminders).chain(self.plugin_tasks.values().flatten()) }
 
+    /// The forecast, unless it's too old to go by.
+    pub(super) fn forecast(&self) -> Option<&Forecast> { self.forecast.as_ref().filter(|(_, at)| now_secs() - at < FORECAST_LASTS).map(|(f, _)| f) }
+
     /// Rain or snow coming down right now.
-    pub(super) fn touch(&self) -> Option<Touch> {
-        let (f, at) = self.forecast.as_ref()?;
-        f.now.touch().filter(|_| now_secs() - at < FORECAST_LASTS)
+    pub(super) fn touch(&self) -> Option<Touch> { self.forecast()?.now.touch() }
+
+    /// The morning briefing's line about the weather, which counts as told from here on.
+    pub(super) fn weather_of_the_day(&mut self) -> Option<String> {
+        let f = self.forecast()?.clone();
+        self.weather_told.day(&f, now_secs(), platform::local_hour(), platform::local_date())
     }
+
+    /// Whether anything the morning briefing draws on hasn't answered since `since`.
+    pub(super) fn is_waiting(&self, since: f64) -> bool {
+        let plugins = self.plugins.iter().filter(|(id, p)| p.is_ok() && settings::plugin(id).is_some()).map(|(id, _)| plugin_key(id));
+        let others = [(settings::town().is_some(), WEATHER), (settings::todoist().is_some(), TODOIST), (settings::reminders(), REMINDERS)];
+        let others = others.into_iter().filter(|(on, _)| *on).map(|(_, key)| key.to_string());
+        plugins.chain(others).any(|key| self.answered.get(&key).is_none_or(|at| *at < since))
+    }
+
+    /// Asks Claude about the user's day, in the background.
+    pub(super) fn ask_claude(&self, question: String, about: serde_json::Value) { self.ask(move || Answer::Claude(claude::ask(&question, &about))) }
 
     /// Runs `work` in a thread; its answer is picked up by `poll_sources`.
     fn ask(&self, work: impl FnOnce() -> Answer + Send + 'static) {
@@ -219,8 +247,9 @@ impl Sources {
         }
     }
 
-    fn heard_weather(&mut self, f: Forecast, now: f64) {
-        if let Some((text, until)) = self.weather_told.news(&f, now, platform::local_hour(), platform::local_date()) {
+    /// `briefing`: the morning briefing is still to come, and tells about the weather itself.
+    fn heard_weather(&mut self, f: Forecast, now: f64, briefing: bool) {
+        if let Some((text, until)) = self.weather_told.news(&f, now, platform::local_hour(), platform::local_date(), briefing) {
             self.news.add(Notice { text, at: now, until: Some(until), ..Default::default() });
         }
         self.forecast = Some((f, now));
@@ -250,12 +279,26 @@ impl App {
         } else {
             Mood::Free
         };
+        // The user is waiting for this one, so only others watching the screen hold it back.
+        if !w.sharing {
+            if let Some(text) = self.take_answer() { return self.world.remind(&text) }
+        }
         if let Some((text, click)) = self.sources.news.next(now, mood) { self.world.remind_with(&text, click) }
     }
 
     fn heard(&mut self, a: Answer, now: f64) {
+        let briefing = self.briefing_due();
         let s = &mut self.sources;
+        let from = match &a {
+            Answer::Weather(..) => Some(WEATHER.to_string()),
+            Answer::Todoist(_) => Some(TODOIST.to_string()),
+            Answer::Reminders(_) => Some(REMINDERS.to_string()),
+            Answer::Plugin { id, .. } => Some(plugin_key(id)),
+            _ => None,
+        };
+        if let Some(key) = from { s.answered.insert(key, now); }
         match a {
+            Answer::Claude(answer) => self.heard_claude(answer),
             Answer::Forge { name, result, checks } => {
                 // Disconnected while it was being asked.
                 if !settings::forges().iter().any(|f| f.name() == name) { return }
@@ -312,7 +355,7 @@ impl App {
             Answer::Town(Err(())) => { platform::alert("Couldn't look up that town", "Check your internet connection and try again.", &["OK"], true); }
             Answer::Weather(town, forecast) => {
                 if settings::town() != Some(town) { return }
-                if let Some(f) = forecast { s.heard_weather(f, now) }
+                if let Some(f) = forecast { s.heard_weather(f, now, briefing) }
                 self.read_clock();
             }
             // Turned off while it was running.

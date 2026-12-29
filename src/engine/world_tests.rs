@@ -133,7 +133,10 @@ fn headroom_covers_pets_and_their_bubbles() {
     w.pets[0].size = Size { width: 60.0, height: 50.0 };
     assert_eq!(w.headroom(), w.ground + 50.0);
     w.pets[0].say("Meow!", 2.0);
-    assert!(w.headroom() > w.ground + 100.0, "room for the bubble above it");
+    let one_line = w.headroom();
+    assert!(one_line > w.ground + 100.0, "room for the bubble above it");
+    w.pets[0].say("One\nTwo\nThree", 2.0);
+    assert_eq!(w.headroom(), one_line + 2.0 * BUBBLE_LINE, "and for a taller one");
 }
 
 #[test]

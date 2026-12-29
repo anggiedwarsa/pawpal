@@ -1,6 +1,6 @@
 //! The calendar side of the working day: reading events (from the system calendar and/or an iCal link),
-//! heads-ups with the meeting link or the room to walk to, being late or running over, the morning agenda,
-//! focus offered in free time, to-dos, and the wrap-ups at the end of the day and the week.
+//! heads-ups with the meeting link or the room to walk to, being late or running over, focus offered in free
+//! time, to-dos, and the wrap-ups at the end of the day and the week.
 
 use std::collections::HashSet;
 use std::sync::mpsc::{self, Receiver};
@@ -8,7 +8,7 @@ use std::sync::mpsc::{self, Receiver};
 use super::{now_secs, App};
 use chrono::Datelike;
 
-use crate::data::settings::{self, DayRecord, Todo};
+use crate::data::settings::{self, DayRecord};
 use crate::data::ical;
 use crate::domain::{CalendarEvent, ClickAction};
 use crate::domain::Activity::Remind;
@@ -17,14 +17,12 @@ use crate::engine::calendar::{heads_up_text, Reminders};
 use crate::engine::workday::{self, DayStats};
 use crate::platform;
 
-/// How far ahead (seconds) the calendar is read: enough for today's agenda and the next meeting.
-const READ_AHEAD: f64 = 16.0 * 3600.0;
+/// How far ahead (seconds) the calendar is read: enough for the morning briefing and the next meeting.
+pub(super) const READ_AHEAD: f64 = 16.0 * 3600.0;
 /// The user counts as at the computer when they've touched the mouse or keyboard this recently (seconds).
 pub(super) const ACTIVE: f64 = 120.0;
 /// A call seen this recently (seconds) is still going.
 const IN_CALL: f64 = 30.0;
-/// Longest to-do kept (characters).
-const MAX_TODO: usize = 80;
 /// When the weekly summary comes on Fridays if there's no wrap-up time set (local hour).
 const WEEKLY_AT: u32 = 16;
 
@@ -38,9 +36,9 @@ pub struct Workday {
     next_fetch: f64,
     /// The link was just set: say whether it worked once it's downloaded.
     announce: bool,
-    /// The day (month, day) the morning agenda was given, the meeting focus was last offered before,
+    /// The day (month, day) the morning briefing was given, the meeting focus was last offered before,
     /// and the day the wrap-up was given.
-    agenda_day: Option<(u32, u32)>,
+    pub(super) agenda_day: Option<(u32, u32)>,
     offered_before: Option<String>,
     wrap_day: Option<(u32, u32)>,
     /// When a pet last said it's getting late (seconds since the epoch).
@@ -56,10 +54,15 @@ pub struct Workday {
     pub focus_started: Option<f64>,
 }
 
+impl Workday {
+    /// The iCal link is being downloaded.
+    pub(super) fn is_fetching(&self) -> bool { self.feed_rx.is_some() }
+}
+
 impl App {
     /// Events overlapping the next `within` seconds from every calendar there is, soonest first,
     /// with an event in both the system calendar and the iCal link counted once.
-    fn calendar_events(&self, within: f64) -> Vec<CalendarEvent> {
+    pub(super) fn calendar_events(&self, within: f64) -> Vec<CalendarEvent> {
         let now = now_secs();
         // Meetings that ended a little while ago are included too, to tell when one runs over.
         let mut events = platform::calendar_events(workday::OVER_UNTIL, within);
@@ -72,7 +75,7 @@ impl App {
     }
 
     /// Whether there's any calendar to go by.
-    fn has_calendar(&self) -> bool { platform::has_calendar() || settings::calendar_url().is_some() }
+    pub(super) fn has_calendar(&self) -> bool { platform::has_calendar() || settings::calendar_url().is_some() }
 
     /// Every few seconds: downloads the iCal link now and then (in the background) and picks up the result.
     pub(super) fn poll_calendar_feed(&mut self) {
@@ -128,7 +131,7 @@ impl App {
         self.poll_calendar_feed();
     }
 
-    /// Every few seconds: the next calendar heads-up if one is due, otherwise the morning agenda, focus offered
+    /// Every few seconds: the next calendar heads-up if one is due, otherwise the morning briefing, focus offered
     /// in free time, or the wrap-up, one at a time and only while the user is at the computer.
     pub(super) fn check_calendar(&mut self) {
         if self.world.pets.is_empty() { return }
@@ -169,12 +172,11 @@ impl App {
                 return self.world.remind_with(&workday::over_text(over, next, now), next.and_then(|n| n.link.clone()).map(ClickAction::Join));
             }
         }
+        if away { self.put_off_briefing() }
+        let w = &self.world;
         if away || out || w.fullscreen || w.focusing || self.calls.on { return }
 
-        if self.has_calendar() && settings::morning_agenda() && (5.0..12.0).contains(&hour) && self.workday.agenda_day != Some(today) {
-            self.workday.agenda_day = Some(today);
-            return self.world.remind(&workday::agenda_text(&events, now, hour, self.open_todos()));
-        }
+        if self.brief(&events) { return }
         if self.has_calendar() && settings::focus_offers() && (7.0..20.0).contains(&hour) {
             if let Some(next) = workday::free_gap(&events, now).filter(|n| self.workday.offered_before.as_ref() != Some(&n.id)) {
                 self.workday.offered_before = Some(next.id.clone());
@@ -248,14 +250,7 @@ impl App {
 
     /// "📝 Jot It Down…": adds a to-do.
     pub(super) fn jot_down(&mut self) {
-        let Some(text) = platform::prompt_text("PawPal", "What do you need to do?", "") else { return };
-        let text: String = text.trim().chars().take(MAX_TODO).collect();
-        if text.is_empty() { return }
-        let mut todos = settings::todos();
-        todos.push(Todo { id: (now_secs() * 1000.0) as u64, text });
-        settings::set_todos(todos);
-        self.world.tell("Got it! I'll keep it on your list 📝");
-        self.build_tray();
+        if let Some(text) = platform::prompt_text("PawPal", "What do you need to do?", "") { self.add_todo(&text) }
     }
 
     /// A to-do ticked off in the tray.

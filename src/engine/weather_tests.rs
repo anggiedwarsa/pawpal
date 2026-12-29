@@ -40,13 +40,13 @@ const TODAY: (u32, u32) = (12, 29);
 fn light_rain_does_not_keep_real_rain_from_being_told() {
     let mut told = Told::default();
     let soon = |sky, now: f64| forecast(Sky::Dry, &[(now + HOUR, sky, 90.0)]);
-    let mut news = |sky, now: f64| told.news(&soon(sky, now), now, 13.0, TODAY).map(|n| n.0);
+    let mut news = |sky, now: f64| told.news(&soon(sky, now), now, 13.0, TODAY, false).map(|n| n.0);
     assert_eq!(news(Sky::Drizzle, 0.0).as_deref(), Some("🌦️ Light rain around 2:00 PM"));
     assert_eq!(news(Sky::Drizzle, HOUR), None, "told already");
     assert_eq!(news(Sky::Rain, HOUR).as_deref(), Some("☔ Rain around 2:00 PM. Take an umbrella!"));
     assert_eq!((news(Sky::Rain, 2.0 * HOUR), news(Sky::Drizzle, 6.5 * HOUR)), (None, None), "rain was told, so light rain isn't news");
     assert!(news(Sky::Drizzle, 7.0 * HOUR).is_some() && news(Sky::Rain, 7.5 * HOUR).is_some());
-    assert_eq!(Told::default().news(&soon(Sky::Rain, 0.0), 0.0, 13.0, TODAY).unwrap().1, HOUR, "worth saying until it starts");
+    assert_eq!(Told::default().news(&soon(Sky::Rain, 0.0), 0.0, 13.0, TODAY, false).unwrap().1, HOUR, "worth saying until it starts");
 }
 
 /// The rest of a day from 8:30 AM (now = 0), with these skies from the hour that began at 8:00.
@@ -56,7 +56,7 @@ fn day(now: Sky, skies: &[(Sky, f64)]) -> Forecast { Forecast { now, hours: skie
 fn the_morning_tells_when_it_will_rain() {
     use Sky::*;
     let (dry, light, rain, snow) = ((Dry, 0.0), (Drizzle, 80.0), (Rain, 80.0), (Snow, 80.0));
-    let text = |now, skies: &[(Sky, f64)]| Told::default().news(&day(now, skies), 0.0, 8.5, TODAY).unwrap();
+    let text = |now, skies: &[(Sky, f64)]| Told::default().news(&day(now, skies), 0.0, 8.5, TODAY, false).unwrap();
     let says = |now, skies: &[(Sky, f64)]| text(now, skies).0;
     assert_eq!(text(Dry, &[dry; 24]), ("🌤️ No rain expected today".into(), MORNING_LASTS));
     assert_eq!(says(Dry, &[dry, dry, light, light, light, dry]), "🌦️ Light rain likely from 10:00 AM to 1:00 PM");
@@ -76,14 +76,30 @@ fn the_morning_tells_when_it_will_rain() {
 fn the_morning_line_comes_once_a_day_and_covers_rain_that_is_near() {
     let mut told = Told::default();
     let f = day(Sky::Dry, &[(Sky::Dry, 0.0), (Sky::Rain, 90.0)]);
-    let mut news = |f: &Forecast, hour, today| told.news(f, 0.0, hour, today).map(|n| n.0);
+    let mut news = |f: &Forecast, hour, today| told.news(f, 0.0, hour, today, false).map(|n| n.0);
     assert_eq!(news(&Forecast { now: Sky::Dry, hours: vec![] }, 8.5, TODAY), None, "nothing to go by");
     assert!(news(&f, 8.5, TODAY).unwrap().starts_with("☔ Rain likely"));
     assert_eq!(news(&f, 8.5, TODAY), None, "no heads-up for the same rain");
     assert!(news(&f, 8.5, (12, 30)).unwrap().starts_with("☔ Rain likely"));
-    assert!(Told::default().news(&f, 0.0, 12.0, TODAY).unwrap().0.starts_with("☔ Rain around"), "only in the morning");
+    assert!(Told::default().news(&f, 0.0, 12.0, TODAY, false).unwrap().0.starts_with("☔ Rain around"), "only in the morning");
     let mut told = Told::default();
     let f = day(Sky::Dry, &[(Sky::Dry, 0.0), (Sky::Drizzle, 90.0), (Sky::Dry, 0.0), (Sky::Dry, 0.0), (Sky::Rain, 90.0)]);
-    assert!(told.news(&f, 0.0, 8.5, TODAY).unwrap().0.starts_with("☔ Rain likely from 12:00 PM"));
-    assert!(told.news(&f, 0.0, 8.5, TODAY).unwrap().0.starts_with("🌦️ Light rain around 9:00 AM"), "that wasn't in the morning's line");
+    assert!(told.news(&f, 0.0, 8.5, TODAY, false).unwrap().0.starts_with("☔ Rain likely from 12:00 PM"));
+    assert!(told.news(&f, 0.0, 8.5, TODAY, false).unwrap().0.starts_with("🌦️ Light rain around 9:00 AM"), "that wasn't in the morning's line");
+}
+
+#[test]
+fn the_weather_is_left_for_the_briefing_while_that_is_still_to_come() {
+    let mut told = Told::default();
+    let f = day(Sky::Dry, &[(Sky::Dry, 0.0), (Sky::Rain, 90.0)]);
+    assert_eq!(told.news(&f, 0.0, 8.5, TODAY, true), None);
+    assert!(told.day(&f, 0.0, 8.5, TODAY).unwrap().starts_with("☔ Rain likely"));
+    assert_eq!(told.news(&f, 0.0, 8.5, TODAY, false), None, "the briefing told it");
+    assert_eq!(told.day(&Forecast { now: Sky::Dry, hours: vec![] }, 0.0, 8.5, TODAY), None);
+}
+
+#[test]
+fn the_rest_of_the_day_is_only_told_when_wet() {
+    assert_eq!(day(Sky::Dry, &[(Sky::Dry, 0.0); 24]).rest_of_day(0.0, 8.5), None);
+    assert_eq!(day(Sky::Dry, &[(Sky::Dry, 0.0), (Sky::Drizzle, 90.0)]).rest_of_day(0.0, 8.5).as_deref(), Some("🌦️ Light rain likely from 9:00 AM to 10:00 AM"));
 }

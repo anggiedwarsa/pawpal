@@ -1,6 +1,7 @@
 //! Owns the overlay window, the frame timer, the tray icon and saving; menus, pointer input and importing
 //! live in the submodules.
 
+mod assistant;
 mod import_flow;
 mod menus;
 mod pointer;
@@ -38,12 +39,13 @@ use crate::data::skin::{self, Skin};
 use crate::data::updates::{self, Release};
 use crate::domain::Activity::*;
 use crate::domain::{Coat, Pet, Species};
-use crate::engine::alarms::{alarm_text, clock_label, parse_when, take_due, Alarm};
+use crate::engine::alarms::parse_when;
 use crate::engine::battery::{battery_text, BatteryWatch};
 use crate::engine::breaks::{nudge_text, BreakTimer};
 use crate::engine::focus::CallWatch;
 use crate::engine::greet::Presence;
 use crate::engine::laser::LASER_IDLE;
+use crate::engine::quick_add;
 use crate::engine::seasons::touch;
 use crate::engine::{World, TYPING_PAUSE};
 use crate::platform;
@@ -148,6 +150,7 @@ pub struct App {
     next_id: u64,
     workday: workday::Workday,
     sources: sources::Sources,
+    assistant: assistant::Assistant,
     breaks: BreakTimer,
     presence: Presence,
     /// When focus mode ends (seconds since the epoch).
@@ -166,8 +169,7 @@ pub struct App {
     compact: bool,
     /// When pets put away from the tray come back out (seconds since the epoch; infinite: when asked).
     hide_until: Option<f64>,
-    /// Owns the global hide/show shortcut; None when it couldn't be registered (another app has it).
-    hotkeys: Option<global_hotkey::GlobalHotKeyManager>,
+    hotkeys: Option<Hotkeys>,
     /// A newer release than this build, once a check has found one.
     update: Option<Release>,
     /// A check for updates has got an answer from GitHub.
@@ -221,6 +223,7 @@ pub fn run() {
         next_update_check: 0.0,
         workday: workday::Workday::default(),
         sources: sources::Sources::default(),
+        assistant: assistant::Assistant::default(),
         breaks: BreakTimer::default(),
         presence: Presence::default(),
         focus_until: None,
@@ -254,7 +257,7 @@ impl ApplicationHandler for App {
         self.layout();
         self.read_clock();
         self.load_pets();
-        self.hotkeys = register_hotkey();
+        self.hotkeys = register_hotkeys();
         self.build_tray();
         self.next_frame = Instant::now();
     }
@@ -441,6 +444,7 @@ impl App {
         self.poll_import();
         self.handle_menu_events(el);
         if let Some(a) = self.world.clicked_action.take() { self.clicked_action(a) }
+        self.check_petted();
         if every(10) { self.watch_typing(every(30)) }
         if every(90) { self.watch_calls() }
         if every(60) { self.listen() }
@@ -630,34 +634,19 @@ impl App {
         self.world.music = now - self.last_sound < MUSIC_LINGER;
     }
 
-    /// Every few seconds: sends a pet out with a reminder the user set, once it's due (one at a time).
-    fn check_alarms(&mut self) {
-        if self.world.pets.is_empty() || self.world.pets.iter().any(|p| p.activity == Remind) { return }
-        let mut alarms = settings::alarms();
-        if let Some(a) = take_due(&mut alarms, now_secs()) {
-            settings::set_alarms(alarms);
-            self.world.remind(&alarm_text(&a.text));
-        }
-    }
-
     /// "⏰ Remind Me…": asks what and when, then a pet says it'll remember.
     fn remind_me(&mut self) {
         let Some(text) = platform::prompt_text("PawPal", "Remind me to…", "") else { return };
         let text = text.trim().to_string();
         if text.is_empty() { return }
-        let mut ask = "When? For example: 20 min, 1h 30m, 3:30 pm";
+        let mut ask = "When? For example: 20 min, 3:30 pm, tomorrow 9am";
         let at = loop {
             let Some(when) = platform::prompt_text("PawPal", ask, "15 min") else { return };
-            if let Some(at) = parse_when(&when, now_secs(), platform::local_hour()) { break at }
-            ask = "Sorry, I didn't get that. Try 20 min, 1h 30m or 3:30 pm (up to a day ahead).";
+            let at = parse_when(&when, now_secs(), platform::local_hour()).or_else(|| quick_add::when(&when, &chrono::Local::now()));
+            if let Some(at) = at { break at }
+            ask = "Sorry, I didn't get that. Try 20 min, 1h 30m, 3:30 pm, tomorrow 9am or Friday 2pm.";
         };
-        let now = now_secs();
-        let label = clock_label(at, now, platform::local_hour());
-        let mut alarms = settings::alarms();
-        alarms.push(Alarm { id: (now * 1000.0) as u64, text, at });
-        settings::set_alarms(alarms);
-        self.world.tell(&format!("Okay! I'll remind you at {label} ⏰"));
-        self.build_tray();
+        self.add_alarm(text, at);
     }
 
     /// Every few seconds: sends a pet out to suggest a break after a long while at the computer.
@@ -776,7 +765,12 @@ impl App {
 
     fn pet_context_menu(&mut self, at: Point) {
         let Some(i) = self.pet_at(at).and_then(|id| self.world.index_of(id)) else { return };
-        let (menu, cmds) = menus::materialize(&menus::pet_menu(&self.world.pets[i]), "c");
+        let p = &self.world.pets[i];
+        // A pet that's out with a reminder offers to put it off first.
+        let mut nodes = if self.telling(p.id).is_some() { menus::snooze_items() } else { vec![] };
+        if !nodes.is_empty() { nodes.push(Node::Sep) }
+        nodes.extend(menus::pet_menu(p));
+        let (menu, cmds) = menus::materialize(&nodes, "c");
         self.commands.retain(|id, _| !id.as_ref().starts_with('c'));
         self.commands.extend(cmds);
         if let Some(g) = &self.gfx { platform::show_context_menu(&g.window, &menu) }
@@ -784,9 +778,16 @@ impl App {
     }
 
     fn handle_menu_events(&mut self, el: &ActiveEventLoop) {
-        let keys = global_hotkey::GlobalHotKeyEvent::receiver().try_iter().filter(|e| e.state == global_hotkey::HotKeyState::Pressed).count();
-        if keys % 2 == 1 {
+        let presses = || global_hotkey::GlobalHotKeyEvent::receiver().try_iter().filter(|e| e.state == global_hotkey::HotKeyState::Pressed);
+        let keys: Vec<char> = presses().filter_map(|e| self.hotkeys.as_ref()?.key(e.id)).collect();
+        if keys.iter().filter(|k| **k == HIDE_KEY).count() % 2 == 1 {
             if self.world.tucked { self.show_pets() } else { self.hide_pets(None) }
+        }
+        if keys.contains(&NEXT_KEY) { self.tell_whats_next() }
+        if keys.contains(&ADD_KEY) {
+            self.quick_add();
+            // Pressed again while it was asking: it was already there.
+            presses().for_each(drop);
         }
         let events: Vec<MenuEvent> = MenuEvent::receiver().try_iter().collect();
         for e in events {
@@ -822,6 +823,11 @@ impl App {
             Command::ToggleLaser => w.set_laser(!w.laser),
             Command::HidePets(minutes) => self.hide_pets(minutes),
             Command::ShowPets => self.show_pets(),
+            Command::WhatsNext => self.tell_whats_next(),
+            Command::QuickAdd => self.quick_add(),
+            Command::AskPet => self.ask_pet(),
+            Command::ToggleAsking => self.toggle_asking(),
+            Command::Snooze(minutes) => self.snooze(minutes),
             Command::RemindMe => self.remind_me(),
             Command::JotDown => self.jot_down(),
             Command::DoneTodo(id) => self.done_todo(id),
@@ -1028,18 +1034,41 @@ impl App {
     }
 }
 
-/// The global shortcut that hides the pets or brings them back: ⌃⌥P on a Mac, Ctrl+Alt+P elsewhere.
-fn register_hotkey() -> Option<global_hotkey::GlobalHotKeyManager> {
+/// The global shortcuts, each with ⌃⌥ on a Mac and Ctrl+Alt elsewhere: hide the pets or bring them back, quick
+/// add, and what's next. The letters stay clear of those that type a character with AltGr on common keyboards.
+const HIDE_KEY: char = 'P';
+const ADD_KEY: char = 'J';
+const NEXT_KEY: char = 'K';
+
+/// The global shortcuts that could be set up; another app may have some of them.
+struct Hotkeys {
+    /// Keeps them registered.
+    _manager: global_hotkey::GlobalHotKeyManager,
+    ids: Vec<(u32, char)>,
+}
+
+impl Hotkeys {
+    fn key(&self, id: u32) -> Option<char> { self.ids.iter().find(|(i, _)| *i == id).map(|(_, k)| *k) }
+}
+
+fn register_hotkeys() -> Option<Hotkeys> {
     use global_hotkey::hotkey::{Code, HotKey, Modifiers};
     let manager = global_hotkey::GlobalHotKeyManager::new().map_err(|e| eprintln!("PawPal shortcut: {e}")).ok()?;
-    manager.register(HotKey::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyP)).map_err(|e| eprintln!("PawPal shortcut: {e}")).ok()?;
-    Some(manager)
+    let mut ids = Vec::new();
+    for (key, code) in [(HIDE_KEY, Code::KeyP), (ADD_KEY, Code::KeyJ), (NEXT_KEY, Code::KeyK)] {
+        let k = HotKey::new(Some(Modifiers::CONTROL | Modifiers::ALT), code);
+        match manager.register(k) {
+            Ok(()) => ids.push((k.id(), key)),
+            Err(e) => eprintln!("PawPal shortcut {key}: {e}"),
+        }
+    }
+    Some(Hotkeys { _manager: manager, ids })
 }
 
 impl App {
-    /// How the hide/show shortcut is written in the menu, if it's set up.
-    pub(super) fn hotkey_label(&self) -> Option<&'static str> {
-        self.hotkeys.as_ref().map(|_| if cfg!(target_os = "macos") { "⌃⌥P" } else { "Ctrl+Alt+P" })
+    /// How a shortcut is written in the menu, if it's set up.
+    pub(super) fn hotkey_label(&self, key: char) -> Option<String> {
+        self.hotkeys.as_ref()?.ids.iter().any(|(_, k)| *k == key).then(|| format!("{}{key}", if cfg!(target_os = "macos") { "⌃⌥" } else { "Ctrl+Alt+" }))
     }
 
     /// Puts the pets away in the corner, out of sight, for `minutes` (or until brought back).

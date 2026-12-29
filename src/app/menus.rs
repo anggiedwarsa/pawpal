@@ -36,6 +36,12 @@ pub enum Command {
     ToggleLaser,
     HidePets(Option<u32>),
     ShowPets,
+    WhatsNext,
+    QuickAdd,
+    AskPet,
+    ToggleAsking,
+    /// Puts the last reminder off for this many minutes, or until tomorrow morning.
+    Snooze(Option<u32>),
     RemindMe,
     JotDown,
     DoneTodo(u64),
@@ -141,6 +147,7 @@ fn settings_items(login_enabled: Option<bool>, connections: Vec<Node>) -> Vec<No
     let mut breaks = vec![check("Off", every == 0, Command::BreakEvery(0))];
     breaks.extend(BREAK_EVERY.into_iter().map(|n| check(format!("Every {n} Minutes"), every == n, Command::BreakEvery(n))));
     m.push(sub("🧘 Break Reminders", breaks));
+    m.push(check("☀️ Morning Briefing", settings::morning_agenda(), Command::ToggleAgenda));
     let wrap = settings::wrap_up();
     let mut wraps = vec![check("Off", wrap.is_none(), Command::WrapUp(None))];
     wraps.extend(WRAP_UP_AT.into_iter().map(|h| check(clock(h), wrap == Some(h), Command::WrapUp(Some(h)))));
@@ -157,7 +164,6 @@ fn settings_items(login_enabled: Option<bool>, connections: Vec<Node>) -> Vec<No
 fn calendar_items(system: bool, linked: bool) -> Vec<Node> {
     let mut m = vec![
         check("Heads-Ups (10, 5, 1 min before)", settings::calendar_heads_ups(), Command::ToggleCalendar),
-        check("☀️ Morning Agenda", settings::morning_agenda(), Command::ToggleAgenda),
         check("🎯 Offer Focus in Free Time", settings::focus_offers(), Command::ToggleFocusOffers),
         check("💧 Back-to-Back Warnings", settings::back_to_back(), Command::ToggleBackToBack),
         check("⏰ Late & Over-Time Nudges", settings::late_nudges(), Command::ToggleLateNudges),
@@ -168,11 +174,15 @@ fn calendar_items(system: bool, linked: bool) -> Vec<Node> {
     m
 }
 
-/// Where news comes from. `claude` is whether Claude Code is connected (None: not installed), `forges` the names
-/// of the servers connected, and `reminders` whether the Reminders app is read (None: there isn't one).
-fn connection_items(claude: Option<bool>, forges: &[String], reminders: Option<bool>, todoist: bool, town: Option<&str>, plugins: Vec<Node>) -> Vec<Node> {
+/// Where news comes from. `claude` is whether Claude Code tells when it needs the user, and whether it answers
+/// questions about the day (None: not installed), `forges` the names of the servers connected, and `reminders`
+/// whether the Reminders app is read (None: there isn't one).
+fn connection_items(claude: Option<(bool, bool)>, forges: &[String], reminders: Option<bool>, todoist: bool, town: Option<&str>, plugins: Vec<Node>) -> Vec<Node> {
     let mut m = Vec::new();
-    if let Some(on) = claude { m.push(check("🤖 Claude Code", on, Command::ToggleClaude)) }
+    if let Some((tells, answers)) = claude {
+        m.push(check("🤖 Claude Code", tells, Command::ToggleClaude));
+        m.push(check("💬 Let Claude Answer Questions", answers, Command::ToggleAsking));
+    }
     if !forges.iter().any(|f| f == "GitHub") { m.push(item("🐙 Connect GitHub…", Command::ConnectGitHub)) }
     m.push(item("🦊 Connect Forgejo…", Command::ConnectForgejo));
     m.extend(forges.iter().map(|f| item(format!("✖ Disconnect {f}"), Command::DisconnectForge(f.clone()))));
@@ -227,12 +237,23 @@ fn task_items<'a>(tasks: impl IntoIterator<Item = &'a Task>, now: f64, hour: f64
         .collect()
 }
 
+/// `title` with its global shortcut, if that could be set up.
+fn with_key(title: &str, shortcut: Option<String>) -> String { shortcut.map_or(title.to_string(), |k| format!("{title}  ({k})")) }
+
+/// Putting off the reminder a pet just told.
+pub fn snooze_items() -> Vec<Node> {
+    vec![
+        item("💤 10 More Minutes", Command::Snooze(Some(10))),
+        item("💤 1 More Hour", Command::Snooze(Some(60))),
+        item("💤 Tomorrow Morning", Command::Snooze(None)),
+    ]
+}
+
 /// Putting the pets away for a while, or bringing them back; `shortcut` is the global key, if it could be set up.
-fn hide_items(hidden: bool, shortcut: Option<&str>) -> Node {
-    let key = shortcut.map_or(String::new(), |k| format!("  ({k})"));
-    if hidden { return item(format!("🐾 Bring Pets Back{key}"), Command::ShowPets) }
+fn hide_items(hidden: bool, shortcut: Option<String>) -> Node {
+    if hidden { return item(with_key("🐾 Bring Pets Back", shortcut), Command::ShowPets) }
     sub(
-        format!("🙈 Hide Pets{key}"),
+        with_key("🙈 Hide Pets", shortcut),
         vec![
             item("For 15 Minutes", Command::HidePets(Some(15))),
             item("For 1 Hour", Command::HidePets(Some(60))),
@@ -385,8 +406,15 @@ impl App {
             m.push(item("⚽ Throw a Ball", Command::ThrowBall));
             m.push(item("🦋 Release a Butterfly", Command::ReleaseButterfly));
             if !self.world.tucked { m.push(check("🔴 Laser Pointer", self.world.laser, Command::ToggleLaser)) }
-            m.push(hide_items(self.world.tucked, self.hotkey_label()));
+            m.push(hide_items(self.world.tucked, self.hotkey_label(super::HIDE_KEY)));
             m.push(Node::Sep);
+            if let Some(a) = self.snoozable() {
+                let what = if a.text.trim().is_empty() { "Your Reminder".into() } else { format!("“{}”", shorten(&a.text, 30)) };
+                m.push(sub(format!("💤 Snooze {what}"), snooze_items()));
+            }
+            m.push(item(with_key("👉 What's Next?", self.hotkey_label(super::NEXT_KEY)), Command::WhatsNext));
+            if self.sources.claude.is_some() { m.push(item("💬 Ask About My Day…", Command::AskPet)) }
+            m.push(item(with_key("➕ Quick Add…", self.hotkey_label(super::ADD_KEY)), Command::QuickAdd));
             m.push(item("⏰ Remind Me…", Command::RemindMe));
             m.push(item("📝 Jot It Down…", Command::JotDown));
             let todos = settings::todos();
@@ -438,7 +466,8 @@ impl App {
         let reminders = platform::has_reminders().then(settings::reminders);
         let town = settings::town().map(|t| t.name);
         let plugins = plugin_items(&self.sources.plugins, |id| settings::plugin(id).is_some());
-        let connections = connection_items(self.sources.claude, &forges, reminders, settings::todoist().is_some(), town.as_deref(), plugins);
+        let claude = self.sources.claude.map(|tells| (tells, settings::ask_claude()));
+        let connections = connection_items(claude, &forges, reminders, settings::todoist().is_some(), town.as_deref(), plugins);
         m.push(sub("⚙️ Settings", settings_items(self.login_enabled, connections)));
         m.push(Node::Sep);
         if let Some(r) = &self.update { m.push(item(format!("⬆️ Update to PawPal {}…", r.version), Command::OpenPage(r.url.clone()))) }

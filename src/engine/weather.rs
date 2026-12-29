@@ -64,7 +64,10 @@ impl Forecast {
         soon().find(|h| h.1.is_heavy()).or_else(|| soon().find(|h| h.1 == Sky::Drizzle && self.now == Sky::Dry))
     }
 
-    /// What's likely to come down in the rest of today, the heaviest there is, and the hours it does. None when
+    /// What's likely to come down in the rest of today, and when; None when it stays dry.
+    pub fn rest_of_day(&self, now: f64, hour: f64) -> Option<String> { self.wet_today(now, hour).map(|wet| wet_day_text(wet, now, hour)) }
+
+    /// The heaviest of what's likely to come down in the rest of today, and the hours it does. None when
     /// it stays dry.
     fn wet_today(&self, now: f64, hour: f64) -> Option<(Sky, Vec<f64>)> {
         let midnight = now + (24.0 - hour) * HOUR;
@@ -95,21 +98,28 @@ pub struct Told {
 
 impl Told {
     /// What a pet should say about a forecast that just came in, if anything, and until when it's worth saying.
-    /// `hour` is the local clock and `today` the local month and day.
-    pub fn news(&mut self, f: &Forecast, now: f64, hour: f64, today: (u32, u32)) -> Option<(String, f64)> {
-        let soon = f.wet_soon(now);
-        if MORNING.contains(&hour) && self.day != Some(today) && !f.hours.is_empty() {
-            self.day = Some(today);
-            let wet = f.wet_today(now, hour);
-            // The morning's line tells about it already.
-            if let (Some((_, s)), Some((w, _))) = (soon, &wet) {
-                if s == *w { self.told(s, now) }
-            }
-            return Some((day_text(wet, now, hour), now + MORNING_LASTS));
+    /// `hour` is the local clock and `today` the local month and day. While the morning briefing is still to come
+    /// (`briefing`), the weather is left for that.
+    pub fn news(&mut self, f: &Forecast, now: f64, hour: f64, today: (u32, u32), briefing: bool) -> Option<(String, f64)> {
+        if briefing { return None }
+        if MORNING.contains(&hour) && self.day != Some(today) {
+            if let Some(text) = self.day(f, now, hour, today) { return Some((text, now + MORNING_LASTS)) }
         }
-        let (at, sky) = soon.filter(|(_, sky)| now >= if sky.is_heavy() { self.rain } else { self.light })?;
+        let (at, sky) = f.wet_soon(now).filter(|(_, sky)| now >= if sky.is_heavy() { self.rain } else { self.light })?;
         self.told(sky, now);
         Some((wet_text(at, sky, now, hour), at))
+    }
+
+    /// The morning's line about the day's weather, which counts as told from here on.
+    pub fn day(&mut self, f: &Forecast, now: f64, hour: f64, today: (u32, u32)) -> Option<String> {
+        if f.hours.is_empty() { return None }
+        self.day = Some(today);
+        let wet = f.wet_today(now, hour);
+        // Rain that's near needs no heads-up of its own when this line tells about it.
+        if let (Some((_, s)), Some((w, _))) = (f.wet_soon(now), &wet) {
+            if s == *w { self.told(s, now) }
+        }
+        Some(wet.map_or("🌤️ No rain expected today".into(), |w| wet_day_text(w, now, hour)))
     }
 
     fn told(&mut self, sky: Sky, now: f64) {
@@ -118,9 +128,8 @@ impl Told {
     }
 }
 
-/// The morning's line about the day's weather.
-fn day_text(wet: Option<(Sky, Vec<f64>)>, now: f64, hour: f64) -> String {
-    let Some((sky, hours)) = wet else { return "🌤️ No rain expected today".into() };
+/// What comes down today and when, from `Forecast::wet_today`.
+fn wet_day_text((sky, hours): (Sky, Vec<f64>), now: f64, hour: f64) -> String {
     let (first, end) = (hours[0], hours[hours.len() - 1] + HOUR);
     let on_and_off = if ((end - first) / HOUR).round() as usize > hours.len() { " on and off" } else { "" };
     let label = |at| clock_label(at, now, hour);

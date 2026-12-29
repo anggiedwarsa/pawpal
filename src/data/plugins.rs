@@ -10,15 +10,15 @@
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
-use std::sync::mpsc::{self, Receiver};
-use std::time::{Duration, Instant};
+use std::process::Command;
+use std::time::Duration;
 
 use serde::Deserialize;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use super::forge::{Findings, Item};
+use super::program::{self, Unfinished};
 use super::todoist::due_time;
 use crate::domain::{shorten, web_link, Task};
 
@@ -26,8 +26,6 @@ use crate::domain::{shorten, web_link, Task};
 pub const SCAN_EVERY: f64 = 15.0;
 /// How long a plugin may take to answer.
 pub const TIME_LIMIT: Duration = Duration::from_secs(30);
-/// Most a plugin may print (bytes).
-const MAX_OUTPUT: u64 = 256 * 1024;
 /// Most news, and most tasks, taken from one answer.
 const MAX_ITEMS: usize = 50;
 /// Biggest a plugin's folder may be, since all of it is read before each run.
@@ -36,6 +34,8 @@ const MAX_SIZE: u64 = 10 * 1024 * 1024;
 const MAX_NAME: usize = 30;
 const MAX_REASON: usize = 200;
 const MANIFEST: &str = "plugin.json";
+/// Most of it that's read (bytes).
+const MAX_MANIFEST: u64 = 256 * 1024;
 /// Where a plugin keeps what it remembers and its token. What's in here may change without a new approval.
 const DATA: &str = "data";
 /// Left behind by file browsers.
@@ -91,7 +91,7 @@ pub fn scan(root: &Path) -> Vec<(String, Result<Plugin, String>)> {
 impl Plugin {
     pub fn load(dir: &Path) -> Result<Plugin, String> {
         let file = std::fs::File::open(dir.join(MANIFEST)).map_err(|_| format!("it has no {MANIFEST}"))?;
-        let mut p: Plugin = serde_json::from_reader(file.take(MAX_OUTPUT)).map_err(|e| format!("{MANIFEST}: {e}"))?;
+        let mut p: Plugin = serde_json::from_reader(file.take(MAX_MANIFEST)).map_err(|e| format!("{MANIFEST}: {e}"))?;
         p.name = shorten(&clean(&p.name), MAX_NAME);
         if p.name.is_empty() { return Err(format!("{MANIFEST}: it needs a “name”")) }
         let Some(program) = p.run.first() else { return Err(format!("{MANIFEST}: “run” is empty")) };
@@ -189,66 +189,20 @@ fn start(p: &Plugin, dir: &Path, limit: Duration) -> Result<Vec<u8>, String> {
     cmd.envs(PASSED_ON.iter().filter_map(|k| Some((k, std::env::var_os(k)?))));
     // Python would otherwise leave compiled files in the folder, which would count as a change.
     cmd.env("PYTHONDONTWRITEBYTECODE", "1");
-    cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    // Apps aren't given the PATH of the user's terminal. The system's programs come first.
     #[cfg(unix)]
-    {
-        // Apps aren't given the PATH of the user's terminal. The system's programs come first.
-        cmd.env("PATH", "/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin:/opt/homebrew/bin");
-        // A group of its own, so that whatever it starts can be stopped with it.
-        std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
-    }
+    cmd.env("PATH", "/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin:/opt/homebrew/bin");
     #[cfg(windows)]
-    {
-        cmd.env("PATH", std::env::var_os("PATH").unwrap_or_default());
-        std::os::windows::process::CommandExt::creation_flags(&mut cmd, 0x0800_0000); // CREATE_NO_WINDOW
-    }
-    let mut child = cmd.spawn().map_err(|e| format!("“{}” couldn't be started: {e}", p.run[0]))?;
-    let (out, err) = (read(child.stdout.take()), read(child.stderr.take()));
-    let began = Instant::now();
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break status,
-            Ok(None) if began.elapsed() < limit => std::thread::sleep(Duration::from_millis(20)),
-            _ => {
-                stop(&mut child);
-                return Err(format!("it took longer than {} seconds", limit.as_secs()));
-            }
-        }
-    };
-    // Something it left running may hold on to these, so they're not waited for long.
-    let take = |r: Receiver<Vec<u8>>| r.recv_timeout(Duration::from_secs(1)).unwrap_or_default();
-    let out = take(out);
-    if out.len() as u64 > MAX_OUTPUT { return Err("it printed too much".into()) }
-    if status.success() { return Ok(out) }
-    let err = take(err);
-    let err = String::from_utf8_lossy(&err);
+    cmd.env("PATH", std::env::var_os("PATH").unwrap_or_default());
+    let done = program::run(cmd, None, limit).map_err(|e| match e {
+        Unfinished::NotStarted(e) => format!("“{}” couldn't be started: {e}", p.run[0]),
+        Unfinished::TooSlow => format!("it took longer than {} seconds", limit.as_secs()),
+        Unfinished::TooMuch => "it printed too much".into(),
+    })?;
+    if done.status.success() { return Ok(done.out) }
+    let err = String::from_utf8_lossy(&done.err);
     let last = err.lines().rev().map(clean).find(|l| !l.trim().is_empty());
     Err(last.map_or("it stopped with an error".into(), |l| shorten(&l, MAX_REASON)))
-}
-
-/// Reads what's printed, up to just over the limit, in a thread.
-fn read(from: Option<impl Read + Send + 'static>) -> Receiver<Vec<u8>> {
-    let (tx, rx) = mpsc::channel();
-    std::thread::spawn(move || {
-        let mut text = Vec::new();
-        if let Some(f) = from { let _ = f.take(MAX_OUTPUT + 1).read_to_end(&mut text); }
-        let _ = tx.send(text);
-    });
-    rx
-}
-
-/// Stops a program and everything it started.
-fn stop(child: &mut Child) {
-    #[cfg(unix)]
-    {
-        extern "C" {
-            fn kill(pid: i32, signal: i32) -> i32;
-        }
-        // SAFETY: a plain system call. The child hasn't been waited for, so its number is still its own.
-        unsafe { kill(-(child.id() as i32), 9) };
-    }
-    let _ = child.kill();
-    let _ = child.wait();
 }
 
 /// Reads `{"news": [{"id", "text", "link"}], "tasks": [{"id", "title", "due", "link"}]}`.
@@ -278,7 +232,7 @@ fn read_output(name: &str, dir: &Path, printed: &[u8]) -> Option<Output> {
 /// Characters that hide or reorder the text around them.
 fn is_hidden(c: char) -> bool { c.is_control() || matches!(c, '\u{200B}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{2069}' | '\u{FEFF}') }
 fn is_plain(text: &str) -> bool { !text.contains(is_hidden) }
-fn clean(text: &str) -> String { text.replace(char::is_control, " ").replace(is_hidden, "") }
+pub(super) fn clean(text: &str) -> String { text.replace(char::is_control, " ").replace(is_hidden, "") }
 
 #[cfg(test)]
 #[path = "plugins_tests.rs"]

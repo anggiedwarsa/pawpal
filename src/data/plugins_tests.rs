@@ -186,7 +186,7 @@ mod running {
     #[test]
     fn one_that_hangs_is_stopped_with_all_it_started() {
         let d = script("hangs", "mkdir -p data; (sleep 3; touch data/still-running) & sleep 30");
-        let began = Instant::now();
+        let began = std::time::Instant::now();
         assert!(failure(&d, 1).contains("longer than 1 seconds"));
         assert!(began.elapsed() < Duration::from_secs(3));
         std::thread::sleep(Duration::from_millis(3000));

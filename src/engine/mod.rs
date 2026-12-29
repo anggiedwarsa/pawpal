@@ -3,6 +3,7 @@
 mod behavior;
 mod buddies;
 pub mod alarms;
+pub mod assistant;
 pub mod battery;
 pub mod breaks;
 pub mod calendar;
@@ -14,6 +15,7 @@ pub mod news;
 mod perch;
 mod play;
 mod props_physics;
+pub mod quick_add;
 pub mod rhythm;
 pub mod seasons;
 pub mod tasks;

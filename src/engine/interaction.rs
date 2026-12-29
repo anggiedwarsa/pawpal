@@ -37,6 +37,7 @@ impl World {
             self.emit_with("z", self.head_point(p), 12.0, pt(p.facing * 8.0, 18.0), 2.4);
         } else {
             self.start(p, Petted, true);
+            self.petted = Some(p.id);
         }
     }
 
