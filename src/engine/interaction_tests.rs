@@ -42,6 +42,7 @@ fn clicking_an_awake_pet_pets_it() {
     let mut w = world(1);
     w.with_pet(0, |w, p| w.clicked(p, 1));
     assert_eq!(w.pets[0].activity, Petted);
+    assert_eq!(w.petted, Some(w.pets[0].id), "so the app can have it say what's next");
 }
 
 #[test]

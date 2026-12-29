@@ -27,7 +27,7 @@ pub fn parse_when(input: &str, now: f64, hour: f64) -> Option<f64> {
 }
 
 /// "20", "20 min", "1h 30m", "2 hours" → seconds; a bare number is minutes.
-fn delay(s: &str) -> Option<f64> {
+pub(super) fn delay(s: &str) -> Option<f64> {
     let mut total = 0.0;
     let mut rest = s;
     while !rest.is_empty() {
@@ -49,7 +49,7 @@ fn delay(s: &str) -> Option<f64> {
 }
 
 /// "15:30", "3:30 pm", "3pm", "12am" → the hour of the day (0–24).
-fn clock_time(s: &str) -> Option<f64> {
+pub(super) fn clock_time(s: &str) -> Option<f64> {
     let (s, half) = match s.strip_suffix("pm").or_else(|| s.strip_suffix("p.m.")) {
         Some(t) => (t.trim(), Some(12.0)),
         None => match s.strip_suffix("am").or_else(|| s.strip_suffix("a.m.")) {
@@ -78,7 +78,11 @@ pub fn clock_label(at: f64, now: f64, hour: f64) -> String {
     let minutes = ((hour + (at - now) / 3600.0).rem_euclid(24.0) * 60.0).round() as u32 % (24 * 60);
     let (h, m) = (minutes / 60, minutes % 60);
     let h12 = if h % 12 == 0 { 12 } else { h % 12 };
-    let day = if (at - now) / 3600.0 + hour >= 24.0 { " tomorrow" } else { "" };
+    let day = match (((at - now) / 3600.0 + hour) / 24.0).floor() {
+        d if d < 1.0 => String::new(),
+        1.0 => " tomorrow".into(),
+        d => format!(" in {d} days"),
+    };
     format!("{h12}:{m:02} {}{day}", if h < 12 { "AM" } else { "PM" })
 }
 

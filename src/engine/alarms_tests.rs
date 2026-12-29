@@ -50,6 +50,7 @@ fn labels_read_like_a_clock() {
     assert_eq!(clock_label(NOW + 0.0, NOW, 0.5), "12:30 AM");
     assert_eq!(clock_label(NOW + 3600.0, NOW, 11.0), "12:00 PM");
     assert_eq!(clock_label(NOW + 19.0 * 3600.0, NOW, HOUR), "9:15 AM tomorrow");
+    assert_eq!(clock_label(NOW + (3.0 * 24.0 - 5.25) * 3600.0, NOW, HOUR), "9:00 AM in 3 days");
 }
 
 #[test]

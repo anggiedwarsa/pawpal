@@ -80,7 +80,7 @@ fn upcoming_reminders_are_listed_soonest_first_and_cancel_when_chosen() {
 #[test]
 fn settings_are_all_in_one_submenu() {
     let t = titles(&settings_items(Some(true), vec![]));
-    for s in ["Size", "Walk Area", "Free Will (auto activities)", "🙈 Avoid My Cursor", "🌙 Bedtime", "🎵 Dance to Music", "✨ Seasonal Touches", "🧘 Break Reminders", "🌇 Wrap-Up Reminder", "📊 Weekly Summary on Fridays", "📅 Calendar", "🔌 Connections", "📞 Focus During Calls", "Launch at Login", "Check for Updates"] {
+    for s in ["Size", "Walk Area", "Free Will (auto activities)", "🙈 Avoid My Cursor", "🌙 Bedtime", "🎵 Dance to Music", "✨ Seasonal Touches", "🧘 Break Reminders", "☀️ Morning Briefing", "🌇 Wrap-Up Reminder", "📊 Weekly Summary on Fridays", "📅 Calendar", "🔌 Connections", "📞 Focus During Calls", "Launch at Login", "Check for Updates"] {
         assert!(t.contains(&s.to_string()), "{s} is in Settings");
     }
     assert!(!titles(&settings_items(None, vec![])).contains(&"Launch at Login".to_string()), "only where it can be set");
@@ -88,7 +88,7 @@ fn settings_are_all_in_one_submenu() {
 
 #[test]
 fn pets_can_be_hidden_for_a_while_and_brought_back() {
-    let Node::Sub { title, children } = hide_items(false, Some("⌃⌥P")) else { panic!("a submenu of how long") };
+    let Node::Sub { title, children } = hide_items(false, Some("⌃⌥P".into())) else { panic!("a submenu of how long") };
     assert_eq!(title, "🙈 Hide Pets  (⌃⌥P)");
     assert_eq!(
         children,
@@ -99,6 +99,14 @@ fn pets_can_be_hidden_for_a_while_and_brought_back() {
         ]
     );
     assert_eq!(hide_items(true, None), item("🐾 Bring Pets Back", Command::ShowPets), "no shortcut, no hint");
+}
+
+#[test]
+fn a_reminder_can_be_put_off_for_a_bit_or_until_tomorrow() {
+    assert_eq!(
+        snooze_items(),
+        vec![item("💤 10 More Minutes", Command::Snooze(Some(10))), item("💤 1 More Hour", Command::Snooze(Some(60))), item("💤 Tomorrow Morning", Command::Snooze(None))]
+    );
 }
 
 #[test]
@@ -116,21 +124,33 @@ fn the_calendar_menu_asks_for_a_link_where_there_is_no_calendar() {
     assert!(t.contains(&"Add your calendar's private iCal link to turn these on".to_string()));
     let t = titles(&calendar_items(true, true));
     assert!(t.contains(&"🔗 Change Calendar Link…".to_string()) && !t.iter().any(|s| s.starts_with("Add your")));
-    for s in ["Heads-Ups (10, 5, 1 min before)", "☀️ Morning Agenda", "🎯 Offer Focus in Free Time", "💧 Back-to-Back Warnings", "⏰ Late & Over-Time Nudges"] {
+    for s in ["Heads-Ups (10, 5, 1 min before)", "🎯 Offer Focus in Free Time", "💧 Back-to-Back Warnings", "⏰ Late & Over-Time Nudges"] {
         assert!(t.contains(&s.to_string()), "{s}");
     }
 }
 
 #[test]
 fn connections_offer_what_is_not_connected_yet() {
-    let t = titles(&connection_items(None, &[], None, false, None));
-    assert_eq!(t, ["🐙 Connect GitHub…", "🦊 Connect Forgejo…", "✅ Connect Todoist…", "☔ Weather…"], "no Claude Code or Reminders here");
-    let m = connection_items(Some(true), &["GitHub".into(), "scm.example.com".into()], Some(false), true, Some("Paris, France"));
+    let t = titles(&connection_items(None, &[], None, false, None, vec![]));
+    assert_eq!(t, ["🐙 Connect GitHub…", "🦊 Connect Forgejo…", "✅ Connect Todoist…", "☔ Weather…", "🧩 Plugins"], "no Claude Code or Reminders here");
+    let m = connection_items(Some((true, false)), &["GitHub".into(), "scm.example.com".into()], Some(false), true, Some("Paris, France"), vec![]);
     assert!(m.contains(&check("🤖 Claude Code", true, Command::ToggleClaude)) && m.contains(&check("✅ Apple Reminders", false, Command::ToggleReminders)));
+    assert!(m.contains(&check("💬 Let Claude Answer Questions", false, Command::ToggleAsking)), "each has a switch of its own");
     assert!(m.contains(&item("✖ Disconnect scm.example.com", Command::DisconnectForge("scm.example.com".into()))));
     let t = titles(&m);
     assert!(!t.contains(&"🐙 Connect GitHub…".to_string()) && t.contains(&"🦊 Connect Forgejo…".to_string()), "there can be several Forgejo servers");
     assert!(t.contains(&"✖ Disconnect Todoist".to_string()) && t.contains(&"☔ Weather: Paris, France…".to_string()) && t.contains(&"Weather data by Open-Meteo.com".to_string()));
+}
+
+#[test]
+fn plugins_can_be_turned_on_and_broken_ones_say_why() {
+    let good = |name: &str| Ok(serde_json::from_value::<Plugin>(serde_json::json!({ "name": name, "run": ["x"] })).unwrap());
+    let found = [("a".to_string(), good("Tasks")), ("b".to_string(), good("Builds")), ("c".to_string(), Err("it has no plugin.json".to_string()))];
+    let folder = [Node::Sep, item("Open Plugins Folder", Command::OpenPlugins)];
+    let mut expected = vec![check("Tasks", false, Command::TogglePlugin("a".into())), check("Builds", true, Command::TogglePlugin("b".into())), note("⚠️ c: it has no plugin.json")];
+    expected.extend(folder);
+    assert_eq!(plugin_items(&found, |id| id == "b"), expected);
+    assert_eq!(titles(&plugin_items(&[], |_| true)), ["None yet: put one in the plugins folder", "Open Plugins Folder"]);
 }
 
 #[test]

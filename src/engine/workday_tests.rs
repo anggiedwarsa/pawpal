@@ -50,15 +50,6 @@ fn the_focus_offer_says_until_when() {
 }
 
 #[test]
-fn the_agenda_counts_todays_meetings_and_names_the_first() {
-    let (now, hour) = (0.0, 8.0);
-    let today = [ev("b", "Design", 5.0 * 3600.0, 6.0 * 3600.0), ev("a", "Standup", 2.0 * 3600.0, 2.25 * 3600.0), ev("t", "Tomorrow", 20.0 * 3600.0, 21.0 * 3600.0)];
-    assert_eq!(agenda_text(&today, now, hour, 0), "☀️ Good morning! 2 meetings today. First up: Standup at 10:00 AM");
-    assert_eq!(agenda_text(&today[..1], now, hour, 0), "☀️ Good morning! One meeting today: Design at 1:00 PM");
-    assert_eq!(agenda_text(&today[2..], now, hour, 0), "☀️ Good morning! No meetings today, a great day to focus 🎯", "tomorrow's don't count");
-}
-
-#[test]
 fn the_wrap_up_sums_up_the_day() {
     assert_eq!(wrap_up_text(&DayStats::default(), 0), "🌇 Time to wrap up for today! See you tomorrow 🐾");
     let day = DayStats { meetings: 3, focus_sessions: 2, focus_minutes: 75.0, breaks: 4, todos_done: 1 };
@@ -73,12 +64,6 @@ fn the_week_adds_up_every_day() {
     let tue = DayStats { meetings: 4, focus_sessions: 1, focus_minutes: 50.0, breaks: 5, todos_done: 0 };
     assert_eq!(week_text(&[mon, tue]), "📊 This week: 9 meetings, 2h 30m of focus, 11 breaks, 3 to-dos done. Have a great weekend 🐾");
     assert_eq!(week_text(&[]), "📊 That's the week! Have a great weekend 🐾");
-}
-
-#[test]
-fn the_agenda_mentions_waiting_to_dos() {
-    assert_eq!(agenda_text(&[], 0.0, 8.0, 3), "☀️ Good morning! No meetings today, a great day to focus 🎯. And 3 to-dos on your list 📝");
-    assert!(agenda_text(&[], 0.0, 8.0, 1).ends_with("And 1 to-do on your list 📝"));
 }
 
 #[test]

@@ -1,5 +1,4 @@
-//! Help with the working day, from the calendar: the meeting link to join, the morning's agenda, free time
-//! worth a focus session, meetings that run straight into each other or over time, being late to one,
+//! Help with the working day, from the calendar: the meeting link to join, free time worth a focus session, meetings that run straight into each other or over time, being late to one,
 //! walking over to one in person, and a wrap-up at the end of the day and of the week.
 
 use crate::domain::CalendarEvent;
@@ -105,23 +104,6 @@ pub fn focus_offer_text(next: &CalendarEvent, now: f64, hour: f64) -> String {
     format!("🎯 You're free until {} at {}. Click me to focus until {until}", short(&next.title), clock_label(next.start, now, hour))
 }
 
-/// The morning's agenda: how many meetings are left today and which one is first, and the to-dos waiting.
-pub fn agenda_text(events: &[CalendarEvent], now: f64, hour: f64, todos: usize) -> String {
-    let midnight = now + (24.0 - hour) * 3600.0;
-    let mut today: Vec<&CalendarEvent> = events.iter().filter(|e| e.start >= now && e.start < midnight).collect();
-    today.sort_by(|a, b| a.start.total_cmp(&b.start));
-    let meetings = match today.as_slice() {
-        [] => "☀️ Good morning! No meetings today, a great day to focus 🎯".into(),
-        [one] => format!("☀️ Good morning! One meeting today: {} at {}", short(&one.title), clock_label(one.start, now, hour)),
-        [first, ..] => format!("☀️ Good morning! {} meetings today. First up: {} at {}", today.len(), short(&first.title), clock_label(first.start, now, hour)),
-    };
-    match todos {
-        0 => meetings,
-        1 => format!("{meetings}. And 1 to-do on your list 📝"),
-        n => format!("{meetings}. And {n} to-dos on your list 📝"),
-    }
-}
-
 /// What got done in a day, for the wrap-ups.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct DayStats {
@@ -185,7 +167,7 @@ pub fn past_bedtime(hour: f64, bedtime: Option<u32>) -> bool {
 }
 
 /// An event title cut down to fit a bubble.
-fn short(title: &str) -> String {
+pub(super) fn short(title: &str) -> String {
     let t = title.trim();
     let t = if t.is_empty() { "your next event" } else { t };
     if t.chars().count() > 30 { t.chars().take(29).collect::<String>() + "…" } else { t.to_string() }

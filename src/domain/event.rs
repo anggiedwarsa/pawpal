@@ -66,6 +66,31 @@ pub fn shorten(text: &str, max: usize) -> String {
     if text.chars().count() > max { text.chars().take(max - 1).collect::<String>() + "…" } else { text }
 }
 
+/// `text` in lines of at most `max` characters, broken between words where that's possible. Line breaks that
+/// are there already stay.
+pub fn wrap(text: &str, max: usize) -> String { text.split('\n').map(|l| wrap_line(l, max)).collect::<Vec<_>>().join("\n") }
+
+fn wrap_line(line: &str, max: usize) -> String {
+    let (mut out, mut len) = (String::new(), 0);
+    for word in line.split(' ') {
+        if len > 0 {
+            let fits = len + 1 + word.chars().count() <= max;
+            out.push(if fits { ' ' } else { '\n' });
+            len = if fits { len + 1 } else { 0 };
+        }
+        // A word longer than a line, or a language written without spaces.
+        for c in word.chars() {
+            if len == max {
+                out.push('\n');
+                len = 0;
+            }
+            out.push(c);
+            len += 1;
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 #[path = "event_tests.rs"]
 mod tests;

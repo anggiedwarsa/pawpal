@@ -12,7 +12,7 @@ use crate::engine::workday::{meeting_link, meeting_place};
 /// How often the calendar is fetched again (seconds).
 pub const REFRESH_EVERY: f64 = 10.0 * 60.0;
 /// How far ahead (seconds) repeating events are worked out at each fetch.
-pub const LOOK_AHEAD: f64 = 36.0 * 3600.0;
+pub const LOOK_AHEAD: f64 = 7.0 * 24.0 * 3600.0;
 
 /// Downloads the calendar. `webcal://` links (as Apple and Outlook give them) are fetched over https.
 pub fn fetch(url: &str) -> Option<String> {

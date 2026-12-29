@@ -1,8 +1,11 @@
 use std::rc::Rc;
 
-use super::{Activity, ClickAction, Coat, Recolor, Species};
+use super::{wrap, Activity, ClickAction, Coat, Recolor, Species};
 use crate::data::skin::Skin;
 use crate::support::{pick, Point, Size, Span};
+
+/// The longest line in a speech bubble (characters).
+pub const BUBBLE_WIDTH: usize = 52;
 
 /// A pet's state: where it is, what it's doing and how it feels. Rendering lives in the render layer.
 /// What a pet was doing before a calendar heads-up, and where, so it can go back to it.
@@ -118,10 +121,13 @@ impl Pet {
     pub fn can_move(&self) -> bool { self.skin.as_ref().is_some_and(|s| s.clips.contains_key("walk") || s.clips.contains_key("run")) }
     pub fn supports(&self, a: Activity) -> bool { self.skin.as_ref().is_some_and(|s| s.supports(a)) }
 
-    pub fn say(&mut self, text: impl Into<String>, duration: f64) {
-        self.bubble = Some(text.into());
+    pub fn say(&mut self, text: impl AsRef<str>, duration: f64) {
+        self.bubble = Some(wrap(text.as_ref(), BUBBLE_WIDTH));
         self.bubble_ttl = duration;
     }
+
+    /// Whether it's out with this heads-up.
+    pub fn is_telling(&self, text: &str) -> bool { self.activity == Activity::Remind && self.bubble.as_deref() == Some(&wrap(text, BUBBLE_WIDTH)) }
 
     /// The pet's own line for `key` from its skin's pet.json (see `Voice`), or else `fallback`.
     pub fn line_or(&self, key: &str, fallback: &str) -> String {

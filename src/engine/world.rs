@@ -60,10 +60,14 @@ pub struct World {
     pub laser: bool,
     /// What a click on a heads-up asked for, for the app to carry out.
     pub clicked_action: Option<crate::domain::ClickAction>,
+    /// The pet the user just petted, for the app to have it say what's next.
+    pub petted: Option<u64>,
     /// The user put the pets away for a while: they wait in the corner out of sight (with `fullscreen` set too).
     pub tucked: bool,
 }
 
+/// How much higher each extra line makes a speech bubble (points).
+const BUBBLE_LINE: f64 = 15.0;
 /// Seconds the cursor must stay still before a pet comes to visit it.
 pub const IDLE_CURSOR_DELAY: f64 = 60.0;
 /// Longest a pet stays by an idle cursor before heading home on its own.
@@ -124,6 +128,7 @@ impl World {
             laser: false,
             tucked: false,
             clicked_action: None,
+            petted: None,
             below: 0.0,
             dock_start: f64::NEG_INFINITY,
             dock_end: f64::INFINITY,
@@ -190,7 +195,7 @@ impl World {
         for p in &self.pets {
             if matches!(p.activity, Dragged | VisitCursor | Remind) || p.floor > 0.0 { return f64::INFINITY }
             let y = if p.leaping { p.y.max(p.leap_to.y).max(p.leap_from.y) } else { p.y };
-            let bubble = if p.bubble.is_some() { 60.0 } else { 0.0 };
+            let bubble = p.bubble.as_ref().map_or(0.0, |b| 60.0 + b.matches('\n').count() as f64 * BUBBLE_LINE);
             top = top.max(self.ground + y + p.size.height + bubble);
         }
         for q in &self.particles { top = top.max(q.p.y + q.size) }
@@ -409,10 +414,13 @@ impl World {
     }
 
     /// The pet nearest the middle of the screen says `text`.
-    pub fn tell(&mut self, text: &str) {
+    pub fn tell(&mut self, text: &str) { self.tell_for(text, 3.0) }
+
+    /// The same, for as long as it takes to read (seconds).
+    pub fn tell_for(&mut self, text: &str, duration: f64) {
         let mid = self.width / 2.0;
         if let Some(p) = self.pets.iter_mut().filter(|p| p.activity != Dragged).min_by(|a, b| (a.x - mid).abs().total_cmp(&(b.x - mid).abs())) {
-            p.say(text, 3.0);
+            p.say(text, duration);
         }
     }
 

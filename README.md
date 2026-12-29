@@ -2,9 +2,13 @@
 
 # 🐾 PawPal
 
-A free, realistic desktop pet that lives on your **Dock** (macOS) or **taskbar** (Windows, Linux).
+**Your own cat on your desktop, looking after your day: meetings, tasks, focus and weather.**
+
+PawPal is a free, realistic desktop pet that lives on your **Dock** (macOS) or **taskbar** (Windows, Linux).
 Import short clips of your own cat. PawPal cuts the cat out of the background, and it walks, naps,
-chases balls and butterflies, eats from its bowl and keeps you company while you work.
+chases balls and butterflies, eats from its bowl and keeps you company while you work. It's a personal
+assistant too: it tells you about your day in the morning, comes to get you before a meeting and remembers
+what you ask it to.
 
 ## Features
 
@@ -19,19 +23,23 @@ chases balls and butterflies, eats from its bowl and keeps you company while you
 - **Calendar heads-ups**: 10, 5 and 1 minute before an event, a pet walks out, jumps to the middle of the screen and tells you what's coming up for 30 seconds. Click it (or wait) and it jumps back to the same spot and height and carries on with what it was doing. At the 1-minute heads-up for a meeting with a Zoom, Meet, Teams or Webex link, it says "Click me to join 🔗" and clicking it opens the call. When one meeting runs straight into the next, the heads-up says so ("grab water now 💧"). For a meeting in a room rather than a call, the 5-minute heads-up says where and that it's time to walk over 🚶. Settings are under ⚙️ Settings → 📅 Calendar.
 - **Any calendar, on any system**: on a Mac, events come from the Calendar app's accounts. On Windows and Linux (or for a calendar not on your Mac), paste its private iCal link under ⚙️ Settings → 📅 Calendar → 🔗 Add Calendar Link… (Google Calendar: Settings → your calendar → Secret address in iCal format; Outlook: Settings → Calendar → Shared calendars → Publish). Repeating meetings, skipped and moved repeats and time zones are understood; it's downloaded again every 10 minutes.
 - **Late and over time**: two minutes into a meeting with a call, if you haven't joined any call, a pet says "Standup started 2 min ago!" and clicking it joins. When a call runs 3 minutes or more past its meeting's end, a pet says so, and that the next meeting has started (click to join it). Turn these off with ⏰ Late & Over-Time Nudges under ⚙️ Settings → 📅 Calendar.
-- **To-dos**: tray menu → 📝 Jot It Down… adds one; 📝 To-Dos lists them, and choosing one ticks it off. The morning agenda mentions how many are waiting, and the wrap-up how many are left.
-- **Morning agenda**: the first time you're at the computer each morning, a pet tells you how many meetings you have today and which is first.
+- **To-dos**: tray menu → 📝 Jot It Down… adds one; 📝 To-Dos lists them, and choosing one ticks it off. The morning briefing mentions how many are waiting, and the wrap-up how many are left.
+- **Morning briefing**: the first time you're at the computer each morning, a pet tells you about the day in one go: your meetings and which is first, the tasks due (from your to-do apps and plugins too), your to-dos and whether to expect rain. Turn it off with ☀️ Morning Briefing under ⚙️ Settings.
+- **What's next?**: click a pet, press **⌃⌥K** (**Ctrl+Alt+K** on Windows and Linux) or choose 👉 What's Next? in the tray menu, and it tells you the next meeting, your next reminder, the most urgent task and whether rain is coming.
+- **Quick add**: press **⌃⌥J** (**Ctrl+Alt+J**) anywhere, or choose ➕ Quick Add… in the tray menu, and type one line. "Call Budi tomorrow 9am" becomes a reminder; without a time, it goes on your to-do list.
+- **Ask your pet**: with [Claude Code](https://claude.com/claude-code) on your computer, tray menu → 💬 Ask Your Pet… answers questions such as "Am I free at 3?" or "What's on tomorrow?". It sets reminders too: "remind me 10 minutes before my next meeting", or "snooze that for 25 minutes" after one was told. Your pet shows each reminder it set, and you can cancel it from ⏰ Upcoming Reminders. It uses the Claude Code you're already signed in to, so there's no key to paste, and each question counts towards your usage there. It's off until you say yes. Only when you ask, Claude gets your question with the names, times and places of the next week's events, today's tasks, your to-dos and reminders, and the forecast; never your meeting links. Claude can't open files or run anything for this. Turn it off with 💬 Let Claude Answer Questions under ⚙️ Settings → 🔌 Connections.
 - **Focus in free time**: when you're free and the next meeting is 50 minutes or more away, a pet offers a focus session. Click it and focus mode runs until 5 minutes before the meeting (90 minutes at most).
 - **Wrap-up**: pick a time (5, 6 or 7 PM) under ⚙️ Settings → 🌇 Wrap-Up Reminder and a pet tells you to wrap up, with the day's meetings and focus time. Still working well past bedtime? A pet suggests calling it a night.
 - **Weekly summary**: on Friday afternoon (at your wrap-up time, or 4 PM), a pet sums up the week: meetings, focus time, breaks and to-dos done. Each day's tally is kept for two weeks in the settings file. Turn it off with 📊 Weekly Summary on Fridays under ⚙️ Settings.
 - **Low battery heads-ups**: on a laptop running on battery, a pet comes out at 10% and again at 5% to ask you to plug in.
 - **News from your tools**: under ⚙️ Settings → 🔌 Connections, pick who your pets listen to. News that isn't urgent waits until you're done focusing, in a call, watching something or away, nothing shows while you share your screen, and the last ten are in the tray menu under 📬 Updates. Click the pet to open the page.
   - 🤖 **Claude Code**: a pet says when Claude needs your OK or has finished while you're doing something else. Ticking it adds a hook to Claude Code's settings file (a copy of the file is kept next to it); unticking takes it out.
-  - 🐙 **GitHub** and 🦊 **Forgejo** (or Gitea, any number of servers): reviews asked of you, mentions, assignments and failed checks. GitHub needs a classic token with the `notifications` scope; Forgejo one that can read `issue` and `repository`. On Forgejo, checks are followed for your three newest open pull requests.
+  - 🐙 **GitHub** and 🦊 **Forgejo** (or Gitea, any number of servers): reviews asked of you, mentions, assignments and failed checks. GitHub needs a classic token with the `notifications` scope; Forgejo one that can read `issue` and `repository`. On Forgejo, checks are followed for your three newest open pull requests, and a pet also says when they pass.
   - ✅ **Apple Reminders** (macOS) and **Todoist**: a pet comes out when a task with a time is due, and today's tasks are listed under 📝 To-Dos. PawPal only reads them.
-  - ☔ **Weather**: type your town for a heads-up up to two hours before rain or snow, and drops or flakes over the Dock while it's coming down. Weather data by [Open-Meteo.com](https://open-meteo.com/) (CC BY 4.0).
+  - ☔ **Weather**: type your town and a pet tells you each morning whether to expect rain, with a heads-up up to two hours before rain, light rain or snow, and drops or flakes over the Dock while it's coming down. Weather data by [Open-Meteo.com](https://open-meteo.com/) (CC BY 4.0).
+  - 🧩 **Plugins**: small programs of your own that PawPal asks for news and tasks every few minutes. See [Make a plugin](#make-a-plugin).
   - **Anything else**: any script can have a pet say something with [`pawpal --say`](#tell-your-pet-something).
-- **Your own reminders**: tray menu → ⏰ Remind Me…, type what and when ("20 min", "1h 30m", "3:30 pm", up to a day ahead), and a pet comes out to tell you, the same way as for a calendar event. They survive a restart; cancel one from ⏰ Upcoming Reminders. Works on every platform.
+- **Your own reminders**: tray menu → ⏰ Remind Me…, type what and when ("20 min", "3:30 pm", "tomorrow 9am", "Friday 2pm", up to 60 days ahead), and a pet comes out to tell you, the same way as for a calendar event. Not now? Right-click the pet (or use 💤 Snooze in the tray menu, for up to an hour afterwards) for 10 more minutes, 1 more hour or tomorrow morning. They survive a restart; cancel one from ⏰ Upcoming Reminders. Works on every platform.
 - **Break nudges**: after 50 minutes at the computer (or 25 or 90, or off, under ⚙️ Settings → 🧘 Break Reminders), a pet comes to the middle of the screen and suggests a stretch, some water or a breath away from the screen. Five minutes without touching the keyboard or mouse counts as a break, and nudges wait while something plays full screen.
 - **Focus mode**: tray menu → 🎯 Focus for 25, 50 or 90 minutes. The pets curl up in bed and leave you be (no break nudges), then wake and one comes to say well done. Calendar heads-ups and your own reminders still come through.
 - **Quiet during calls**: when a call starts, pets go to bed on their own; when it ends they wake up by themselves (it's checked every few seconds, and the call counts as over after 45 seconds with no sign of it). A call is the mic or camera being on (any app: Meet, Zoom, Teams…) or a Google Meet call open in a browser, which also catches Meet while you're muted. If you'd rather not have this at all, untick 📞 Focus During Calls under ⚙️ Settings.
@@ -67,7 +75,7 @@ On Wayland sessions PawPal runs through XWayland, because Wayland doesn't let ap
 
 Ready-to-install builds are on the [Releases page](https://github.com/anggiedwarsa/pawpal/releases/latest):
 
-- **macOS** (Apple silicon and Intel): `PawPal-<version>-macOS.dmg`. Drag PawPal into Applications. The app isn't notarized yet, so the first time right-click it → **Open**.
+- **macOS** (Apple silicon and Intel): `PawPal-<version>-macOS.dmg`. Drag PawPal into Applications. The app isn't notarized yet, so macOS blocks it the first time: open it once and close the warning, then go to System Settings → Privacy & Security, scroll down to Security and click **Open Anyway** (it stays there for about an hour). You only do this once.
 - **Windows** (10/11, 64-bit): `PawPal-<version>-Windows-Setup.exe`. Installs for your user, no admin needed.
 - **Linux**: `pawpal_<version>_amd64.deb` (`sudo apt install ./pawpal_<version>_amd64.deb`), or the `.tar.gz` for other distributions.
 
@@ -128,6 +136,34 @@ cargo test; pawpal --say "Tests are done"
 `--open` is the web page that clicking the pet opens, and `--urgent` comes through focus time and calls instead of waiting.
 On macOS, `pawpal` is inside the app, so give it a short name first: `alias pawpal=/Applications/PawPal.app/Contents/MacOS/PawPal`.
 
+### Make a plugin
+
+A plugin is a folder with a `plugin.json` and a program in any language. Put it in the plugins folder (⚙️ Settings → 🔌 Connections → 🧩 Plugins → Open Plugins Folder), then turn it on in that menu:
+
+```json
+{ "name": "My Tracker", "run": ["python3", "tracker.py"], "every": 5 }
+```
+
+`run` is the program and its arguments: a file in the plugin's folder, or a program your system has. `every` is the minutes between runs.
+Each time, the program prints everything there is right now as JSON and exits:
+
+```json
+{
+  "news": [{ "id": "42", "text": "Build 42 failed", "link": "https://ci.example.com/42" }],
+  "tasks": [{ "id": "7", "title": "Send the report", "due": "2026-12-01T09:00:00", "link": "https://example.com/7" }]
+}
+```
+
+A pet tells each piece of news once, by its `id`; what's there when the plugin is turned on isn't news. `tasks` are today's, and are listed under 📝 To-Dos; a pet comes out for one whose `due` has a time. If something goes wrong, exit with an error and print why to stderr.
+
+**Only turn on plugins you trust**: they aren't sandboxed, so one can do anything you can on your computer. PawPal does make sure that only what you approved is run:
+
+- Plugins are off until you turn them on, after PawPal has shown you the exact command.
+- When any file in the folder changes, the plugin is turned off until you approve it again. Only its `data` folder may change, so a plugin keeps its token and what it remembers there, and shouldn't run code from it.
+- Commands never go through a shell, and nothing from outside becomes part of them. Folders with links, or with files that other people on the computer can change, are refused.
+- Plugins don't get PawPal's own tokens or most environment variables, and are stopped after 30 seconds.
+- What a plugin prints is only shown as text with the plugin's name in front, and only `http(s)` links can be opened.
+
 ### Make your own kind of pet
 
 Any animal, with its own lines, colours and skills, without changing any code: put a `pet.json` in the pet's folder
@@ -166,7 +202,7 @@ src/
 ├── render/              OpenGL drawing (femtovg) and text/emoji (cosmic-text)
 ├── engine/              the simulation: world, pet behavior, toy physics
 ├── domain/              pets, activities, species, props (plain data)
-├── data/                settings, clip library, clip and sprite-sheet importers
+├── data/                settings, clip library, clip and sprite-sheet importers, connections and plugins
 ├── platform/            per-OS code behind one API: macos.rs, windows.rs, linux.rs
 └── support.rs           geometry, colour and random helpers
 ```
@@ -180,3 +216,5 @@ cargo test                                         # unit tests
 cargo check --target x86_64-pc-windows-msvc        # type-check Windows from any OS
 cargo check --target x86_64-unknown-linux-gnu      # type-check Linux from any OS
 ```
+
+GitHub Actions runs the tests on all three systems for every pull request (`.github/workflows/test.yml`).
