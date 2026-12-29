@@ -6,6 +6,7 @@ mod import_flow;
 mod menus;
 mod pointer;
 mod sources;
+mod update;
 mod workday;
 
 use std::collections::{BTreeMap, HashMap};
@@ -36,7 +37,6 @@ use crate::data::pet_file;
 use crate::data::plugins;
 use crate::data::settings::{self, PetSave};
 use crate::data::skin::{self, Skin};
-use crate::data::updates::{self, Release};
 use crate::domain::Activity::*;
 use crate::domain::{Coat, Pet, Species};
 use crate::engine::alarms::parse_when;
@@ -170,13 +170,7 @@ pub struct App {
     /// When pets put away from the tray come back out (seconds since the epoch; infinite: when asked).
     hide_until: Option<f64>,
     hotkeys: Option<Hotkeys>,
-    /// A newer release than this build, once a check has found one.
-    update: Option<Release>,
-    /// A check for updates has got an answer from GitHub.
-    update_checked: bool,
-    update_rx: Option<Receiver<Option<Release>>>,
-    /// When to look for updates next (seconds since the epoch).
-    next_update_check: f64,
+    updates: update::Updates,
     low_since: Option<Instant>,
 }
 
@@ -217,10 +211,7 @@ pub fn run() {
         low_since: None,
         hide_until: None,
         hotkeys: None,
-        update: None,
-        update_checked: false,
-        update_rx: None,
-        next_update_check: 0.0,
+        updates: update::Updates::default(),
         workday: workday::Workday::default(),
         sources: sources::Sources::default(),
         assistant: assistant::Assistant::default(),
@@ -257,7 +248,8 @@ impl ApplicationHandler for App {
         self.layout();
         self.read_clock();
         self.load_pets();
-        self.hotkeys = register_hotkeys();
+        self.greet_after_update();
+        self.hotkeys = register_hotkeys(self.sources.claude.is_some());
         self.build_tray();
         self.next_frame = Instant::now();
     }
@@ -438,6 +430,7 @@ impl App {
                 self.build_tray();
             }
             self.check_for_updates();
+            if self.updates.replaced { return el.exit() }
             self.poll_calendar_feed();
             self.poll_sources();
         }
@@ -784,8 +777,8 @@ impl App {
             if self.world.tucked { self.show_pets() } else { self.hide_pets(None) }
         }
         if keys.contains(&NEXT_KEY) { self.tell_whats_next() }
-        if keys.contains(&ADD_KEY) {
-            self.quick_add();
+        if keys.contains(&ADD_KEY) || keys.contains(&ASK_KEY) {
+            if keys.contains(&ADD_KEY) { self.quick_add() } else { self.ask_pet() }
             // Pressed again while it was asking: it was already there.
             presses().for_each(drop);
         }
@@ -922,8 +915,9 @@ impl App {
             }
             Command::ToggleUpdates => {
                 settings::set_check_updates(!settings::check_updates());
-                self.next_update_check = 0.0;
+                self.updates.next_check = 0.0;
             }
+            Command::Update => self.start_update(),
             Command::OpenPage(url) => platform::open(url),
             Command::About => self.about(),
             Command::Quit => {
@@ -1035,8 +1029,10 @@ impl App {
 }
 
 /// The global shortcuts, each with ⌃⌥ on a Mac and Ctrl+Alt elsewhere: hide the pets or bring them back, quick
-/// add, and what's next. The letters stay clear of those that type a character with AltGr on common keyboards.
+/// add, what's next, and asking a pet. The letters stay clear of those that type a character with AltGr on common
+/// keyboards.
 const HIDE_KEY: char = 'P';
+const ASK_KEY: char = 'H';
 const ADD_KEY: char = 'J';
 const NEXT_KEY: char = 'K';
 
@@ -1051,11 +1047,13 @@ impl Hotkeys {
     fn key(&self, id: u32) -> Option<char> { self.ids.iter().find(|(i, _)| *i == id).map(|(_, k)| *k) }
 }
 
-fn register_hotkeys() -> Option<Hotkeys> {
+/// `can_ask` is whether there's a Claude Code to answer; without one, that shortcut is left to other apps.
+fn register_hotkeys(can_ask: bool) -> Option<Hotkeys> {
     use global_hotkey::hotkey::{Code, HotKey, Modifiers};
     let manager = global_hotkey::GlobalHotKeyManager::new().map_err(|e| eprintln!("PawPal shortcut: {e}")).ok()?;
     let mut ids = Vec::new();
-    for (key, code) in [(HIDE_KEY, Code::KeyP), (ADD_KEY, Code::KeyJ), (NEXT_KEY, Code::KeyK)] {
+    for (key, code) in [(HIDE_KEY, Code::KeyP), (ADD_KEY, Code::KeyJ), (NEXT_KEY, Code::KeyK), (ASK_KEY, Code::KeyH)] {
+        if key == ASK_KEY && !can_ask { continue }
         let k = HotKey::new(Some(Modifiers::CONTROL | Modifiers::ALT), code);
         match manager.register(k) {
             Ok(()) => ids.push((k.id(), key)),
@@ -1088,67 +1086,6 @@ impl App {
         self.world.tucked = false;
         self.layout();
         self.build_tray();
-    }
-
-    /// Once a day (and at launch): asks GitHub in the background whether there's a newer PawPal,
-    /// and picks up the answer when it comes.
-    fn check_for_updates(&mut self) {
-        if let Some(rx) = &self.update_rx {
-            let Ok(latest) = rx.try_recv() else { return };
-            self.update_rx = None;
-            self.update_checked |= latest.is_some();
-            self.update = updates::newer_than_this(latest);
-            self.build_tray();
-        }
-        if !settings::check_updates() || now_secs() < self.next_update_check { return }
-        self.next_update_check = now_secs() + updates::CHECK_EVERY;
-        let (tx, rx) = std::sync::mpsc::channel();
-        self.update_rx = Some(rx);
-        std::thread::spawn(move || { let _ = tx.send(updates::fetch_latest()); });
-    }
-
-    /// Shows the version and who made PawPal, with a way to its web page, or to the newer version if there is one.
-    fn about(&mut self) {
-        let mut text = format!(
-            "Version {}\n\n{}\n\nMade by anggiedwarsa\n{}",
-            env!("CARGO_PKG_VERSION"),
-            env!("CARGO_PKG_DESCRIPTION"),
-            updates::WEBSITE,
-        );
-        match &self.update {
-            Some(r) => {
-                text += &format!("\n\nPawPal {} is out!", r.version);
-                if platform::alert("About PawPal", &text, &["Download Update", "Close"], false) == Some(0) { platform::open(&r.url) }
-            }
-            None => {
-                if self.update_checked { text += "\n\nYou have the latest version." }
-                match platform::alert("About PawPal", &text, &["Check for Updates", "Visit Website", "Close"], false) {
-                    Some(0) => self.check_now(),
-                    Some(1) => platform::open(updates::WEBSITE),
-                    _ => {}
-                }
-            }
-        }
-    }
-
-    /// "Check for Updates" in About: asks GitHub right away (even with the daily check off) and says what it found.
-    fn check_now(&mut self) {
-        let Some(latest) = updates::fetch_latest() else {
-            let text = "PawPal couldn't reach GitHub. Check your internet connection and try again.";
-            platform::alert("Couldn't check for updates", text, &["OK"], true);
-            return;
-        };
-        self.update_checked = true;
-        self.update = updates::newer_than_this(Some(latest));
-        self.build_tray();
-        let current = env!("CARGO_PKG_VERSION");
-        match &self.update {
-            Some(r) => {
-                let text = format!("You have version {current}. Download the new one from its release page.");
-                if platform::alert(&format!("PawPal {} is out!", r.version), &text, &["Download Update", "Later"], false) == Some(0) { platform::open(&r.url) }
-            }
-            None => { platform::alert("You're up to date", &format!("PawPal {current} is the latest version."), &["OK"], false); }
-        }
     }
 }
 

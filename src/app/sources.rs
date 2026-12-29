@@ -14,7 +14,7 @@ use crate::data::weather::{self, Town};
 use crate::data::web::Failure;
 use crate::data::{claude, claude_code, inbox, todoist};
 use crate::domain::Activity::Remind;
-use crate::domain::{Notice, Task};
+use crate::domain::{ClickAction, Notice, Task};
 use crate::engine::news::{Mood, News};
 use crate::engine::seasons::Touch;
 use crate::engine::tasks::{due_text, DueTasks};
@@ -283,7 +283,10 @@ impl App {
         if !w.sharing {
             if let Some(text) = self.take_answer() { return self.world.remind(&text) }
         }
-        if let Some((text, click)) = self.sources.news.next(now, mood) { self.world.remind_with(&text, click) }
+        if let Some((text, click)) = self.sources.news.next(now, mood) { return self.world.remind_with(&text, click) }
+        if mood == Mood::Free {
+            if let Some(text) = self.update_to_tell() { self.world.remind_with(&text, Some(ClickAction::Update)) }
+        }
     }
 
     fn heard(&mut self, a: Answer, now: f64) {

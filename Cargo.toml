@@ -1,6 +1,6 @@
 [package]
 name = "pawpal"
-version = "1.4.0"
+version = "1.5.0"
 edition = "2021"
 description = "A free, realistic desktop pet that lives on your Dock or taskbar."
 
@@ -31,8 +31,9 @@ global-hotkey = "0.9"
 rrule = "0.14"
 chrono = "0.4"
 chrono-tz = "0.10"
-# Tells whether a plugin's files are still the ones the user approved.
+# Tells whether a plugin's files are still the ones the user approved, and an update is the one that was signed.
 sha2 = "0.11"
+ed25519-dalek = { version = "3", default-features = false }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"

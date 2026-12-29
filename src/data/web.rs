@@ -1,7 +1,14 @@
 //! Fetching a web page with the system's curl, so PawPal needs no TLS library of its own.
 
 use std::io::Write;
+use std::path::Path;
 use std::process::{Command, Stdio};
+use std::time::Duration;
+
+use super::program;
+
+/// The longest a download may take.
+const DOWNLOAD_LIMIT: Duration = Duration::from_secs(30 * 60);
 
 /// Why a page couldn't be read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,6 +48,21 @@ fn fetch(url: &str, headers: &[&str], extra: &[&str]) -> Result<String, Failure>
     let out = child.wait_with_output().map_err(|_| Failure::Offline)?;
     if !out.status.success() || !matches!(sent, Some(Ok(()))) { return Err(Failure::Offline) }
     split_status(&String::from_utf8_lossy(&out.stdout))
+}
+
+/// Downloads the file at `url` to `to`: over https only, wherever it's sent on to, and at most `max` bytes. Gives
+/// up when it stalls.
+pub fn download(url: &str, to: &Path, max: u64) -> Result<(), Failure> {
+    let mut cmd = Command::new("curl");
+    cmd.args(["-q", "-sSLfg", "--proto", "=https", "--connect-timeout", "20", "--speed-limit", "1000", "--speed-time", "30"]);
+    cmd.args(["-A", "PawPal", "-w", "%{http_code}", "--max-filesize", &max.to_string(), "-o"]).arg(to).args(["--", url]);
+    let done = program::run(cmd, None, DOWNLOAD_LIMIT).map_err(|_| Failure::Offline)?;
+    if done.status.success() { return Ok(()) }
+    // On an error status, curl says so and saves nothing.
+    match String::from_utf8_lossy(&done.out).trim().parse() {
+        Ok(s @ 400..) => Err(Failure::Status(s)),
+        _ => Err(Failure::Offline),
+    }
 }
 
 /// A curl config file asking for `url` with these headers.
