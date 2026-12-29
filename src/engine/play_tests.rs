@@ -319,6 +319,8 @@ fn a_pets_own_skill_plays_for_its_time_with_its_line_burst_and_startle() {
     assert!(w.pets[1].vy > 0.0 && w.pets[1].bubble.is_some(), "the friend nearby jumps");
     run_all(&mut w, 1.0);
     assert_eq!(w.pets[0].activity, Skill(0));
+    // Without the skill from here on: what comes next is picked at random, and could be the same one again.
+    w.pets[0].skin = Some(skin_with(&["walk", "idle"], pet_file("{}")));
     run_all(&mut w, 1.5);
     assert_ne!(w.pets[0].activity, Skill(0), "over after its time");
 }
