@@ -31,11 +31,11 @@ fn read_town(json: &str) -> Option<Town> {
     Some(Town { name, lat: t["latitude"].as_f64()?, lon: t["longitude"].as_f64()? })
 }
 
-/// The next few hours' weather. Slow, so call it off the main thread.
+/// The weather now and for the next day. Slow, so call it off the main thread.
 pub fn fetch(t: &Town) -> Option<Forecast> {
     // Two decimals are about a kilometre, which is all a forecast needs.
     let url = format!(
-        "https://api.open-meteo.com/v1/forecast?latitude={:.2}&longitude={:.2}&current=weather_code&hourly=weather_code,precipitation_probability&forecast_hours=4&timeformat=unixtime",
+        "https://api.open-meteo.com/v1/forecast?latitude={:.2}&longitude={:.2}&current=weather_code&hourly=weather_code,precipitation_probability&forecast_hours=24&timeformat=unixtime",
         t.lat, t.lon
     );
     read_forecast(&web::get(&url, &[])?)

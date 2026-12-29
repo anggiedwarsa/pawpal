@@ -18,7 +18,7 @@ fn the_real_forecast_can_be_read() {
     assert_eq!(town.name, "São Paulo, Brazil");
     let f = fetch(&town).expect("a forecast");
     println!("{town:?} {f:?}");
-    assert_eq!(f.hours.len(), 4);
+    assert_eq!(f.hours.len(), 24);
     assert_eq!(find("Zzqxxzzq"), Ok(None));
 }
 

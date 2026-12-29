@@ -18,7 +18,7 @@ use crate::domain::{Notice, Task};
 use crate::engine::news::{Mood, News};
 use crate::engine::seasons::Touch;
 use crate::engine::tasks::{due_text, DueTasks};
-use crate::engine::weather::{wet_text, Forecast, QUIET_FOR};
+use crate::engine::weather::{Forecast, Told};
 use crate::platform;
 
 /// How often the Reminders app is read (seconds).
@@ -77,8 +77,7 @@ pub struct Sources {
     due: DueTasks,
     /// The last forecast and when it came.
     forecast: Option<(Forecast, f64)>,
-    /// Rain isn't mentioned again before this.
-    dry_until: f64,
+    weather_told: Told,
     /// Whether Claude Code has PawPal's hook; None where it isn't installed. Kept so its settings aren't
     /// read every time the menu is made.
     pub(super) claude: Option<bool>,
@@ -108,7 +107,7 @@ impl Default for Sources {
             reminders: Vec::new(),
             due: DueTasks::default(),
             forecast: None,
-            dry_until: 0.0,
+            weather_told: Told::default(),
             claude: claude_connected(),
         }
     }
@@ -221,9 +220,8 @@ impl Sources {
     }
 
     fn heard_weather(&mut self, f: Forecast, now: f64) {
-        if let Some((at, sky)) = f.wet_soon(now).filter(|_| now >= self.dry_until) {
-            self.dry_until = now + QUIET_FOR;
-            self.news.add(Notice { text: wet_text(at, sky, now, platform::local_hour()), at: now, until: Some(at), ..Default::default() });
+        if let Some((text, until)) = self.weather_told.news(&f, now, platform::local_hour(), platform::local_date()) {
+            self.news.add(Notice { text, at: now, until: Some(until), ..Default::default() });
         }
         self.forecast = Some((f, now));
     }
@@ -308,7 +306,7 @@ impl App {
             Answer::Town(Ok(Some(town))) => {
                 self.world.tell(&format!("I'll watch the sky over {} ☔", town.name));
                 settings::set_town(Some(town));
-                (s.next_weather, s.dry_until, s.forecast) = (0.0, 0.0, None);
+                (s.next_weather, s.weather_told, s.forecast) = (0.0, Told::default(), None);
             }
             Answer::Town(Ok(None)) => { platform::alert("PawPal couldn't find that town", "Check the spelling, or try the nearest bigger town.", &["OK"], true); }
             Answer::Town(Err(())) => { platform::alert("Couldn't look up that town", "Check your internet connection and try again.", &["OK"], true); }
