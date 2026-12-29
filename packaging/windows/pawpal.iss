@@ -34,6 +34,14 @@ Name: "{autodesktop}\PawPal"; Filename: "{app}\pawpal.exe"; IconFilename: "{app}
 
 [Run]
 Filename: "{app}\pawpal.exe"; Description: "Launch PawPal"; Flags: nowait postinstall skipifsilent
+; When PawPal updates itself (see src/data/updater.rs), it runs this installer silently with /REOPEN and quits.
+Filename: "{app}\pawpal.exe"; Parameters: "--updated"; Flags: nowait; Check: Reopen
+
+[Code]
+function Reopen: Boolean;
+begin
+  Result := WizardSilent and (Pos('/REOPEN', Uppercase(GetCmdTail)) > 0);
+end;
 
 [UninstallRun]
 Filename: "{cmd}"; Parameters: "/C taskkill /IM pawpal.exe /F"; Flags: runhidden; RunOnceId: "StopPawPal"

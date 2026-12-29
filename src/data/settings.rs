@@ -91,6 +91,8 @@ struct Prefs {
     perch_on_windows: bool,
     /// Look for a newer release on GitHub once a day.
     check_updates: bool,
+    /// The newer version a pet has told about.
+    update_told: Option<String>,
     /// A private iCal link to read calendar events from, besides (or instead of) the system's calendar.
     calendar_url: Option<String>,
     /// A pet tells the day's meetings the first time the user sits down in the morning.
@@ -146,6 +148,7 @@ impl Default for Prefs {
             seasonal: true,
             perch_on_windows: true,
             check_updates: true,
+            update_told: None,
             calendar_url: None,
             morning_agenda: true,
             focus_offers: true,
@@ -260,6 +263,8 @@ pub fn perch_on_windows() -> bool { prefs().perch_on_windows }
 pub fn set_perch_on_windows(v: bool) { update(|p| p.perch_on_windows = v) }
 pub fn check_updates() -> bool { prefs().check_updates }
 pub fn set_check_updates(v: bool) { update(|p| p.check_updates = v) }
+pub fn update_told() -> Option<String> { prefs().update_told.clone() }
+pub fn set_update_told(v: String) { update(|p| p.update_told = Some(v)) }
 pub fn calendar_url() -> Option<String> { prefs().calendar_url.clone() }
 pub fn set_calendar_url(v: Option<String>) { update(|p| p.calendar_url = v) }
 pub fn morning_agenda() -> bool { prefs().morning_agenda }

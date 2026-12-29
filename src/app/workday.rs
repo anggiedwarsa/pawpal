@@ -274,6 +274,7 @@ impl App {
     pub(super) fn clicked_action(&mut self, action: ClickAction) {
         match action {
             ClickAction::Join(url) | ClickAction::Open(url) => platform::open(url),
+            ClickAction::Update => self.start_update(),
             ClickAction::FocusUntil(until) => {
                 let now = now_secs();
                 if until < now + 60.0 { return }

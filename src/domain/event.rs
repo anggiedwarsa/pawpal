@@ -50,6 +50,8 @@ pub enum ClickAction {
     Open(String),
     /// Starts focus mode until then (seconds since the epoch).
     FocusUntil(f64),
+    /// Gets the newer version of PawPal.
+    Update,
 }
 
 /// `url` if it's a web address. Links come from outside, and opening anything else (a file, an app's own

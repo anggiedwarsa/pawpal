@@ -91,7 +91,9 @@ pub enum Command {
     Bedtime(Option<u32>),
     ToggleLogin,
     ToggleUpdates,
-    /// Opens a web page: a newer release, some news, a task.
+    /// Gets the newer version that was found.
+    Update,
+    /// Opens a web page: some news, a task.
     OpenPage(String),
     About,
     Quit,
@@ -413,7 +415,7 @@ impl App {
                 m.push(sub(format!("💤 Snooze {what}"), snooze_items()));
             }
             m.push(item(with_key("👉 What's Next?", self.hotkey_label(super::NEXT_KEY)), Command::WhatsNext));
-            if self.sources.claude.is_some() { m.push(item("💬 Ask Your Pet…", Command::AskPet)) }
+            if self.sources.claude.is_some() { m.push(item(with_key("💬 Ask Your Pet…", self.hotkey_label(super::ASK_KEY)), Command::AskPet)) }
             m.push(item(with_key("➕ Quick Add…", self.hotkey_label(super::ADD_KEY)), Command::QuickAdd));
             m.push(item("⏰ Remind Me…", Command::RemindMe));
             m.push(item("📝 Jot It Down…", Command::JotDown));
@@ -470,7 +472,9 @@ impl App {
         let connections = connection_items(claude, &forges, reminders, settings::todoist().is_some(), town.as_deref(), plugins);
         m.push(sub("⚙️ Settings", settings_items(self.login_enabled, connections)));
         m.push(Node::Sep);
-        if let Some(r) = &self.update { m.push(item(format!("⬆️ Update to PawPal {}…", r.version), Command::OpenPage(r.url.clone()))) }
+        if let Some(r) = &self.updates.found {
+            m.push(if self.updates.is_fetching() { note(format!("⬇️ Getting PawPal {}…", r.version)) } else { item(format!("⬆️ Update to PawPal {}", r.version), Command::Update) });
+        }
         m.push(item("About PawPal…", Command::About));
         m.push(item("Quit PawPal", Command::Quit));
         m

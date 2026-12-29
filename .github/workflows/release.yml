@@ -124,10 +124,16 @@ jobs:
     needs: [version, macos, windows, linux]
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           path: dist
           merge-multiple: true
+      # PawPal only installs an update that's signed with this key. Only this step gets to see it.
+      - name: Sign the release
+        run: packaging/sign-release.sh dist
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
       - uses: softprops/action-gh-release@v2
         with:
           name: PawPal ${{ needs.version.outputs.version }}

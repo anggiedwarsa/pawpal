@@ -14,6 +14,7 @@ pub mod settings;
 pub mod sheet_importer;
 pub mod skin;
 pub mod todoist;
+pub mod updater;
 pub mod updates;
 pub mod weather;
 pub mod web;
