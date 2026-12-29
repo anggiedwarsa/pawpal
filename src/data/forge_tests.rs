@@ -6,7 +6,7 @@ use serde_json::json;
 
 use super::*;
 
-fn item(key: &str) -> Item { Item { key: key.into(), text: key.into(), link: None } }
+fn item(key: &str) -> Item { Item { key: key.into(), text: key.into(), link: None, waiting: true } }
 fn found(keys: &[&str], complete: bool) -> Findings { Findings { items: keys.iter().map(|k| item(k)).collect(), complete } }
 fn keys(items: &[Item]) -> Vec<&str> { items.iter().map(|i| i.key.as_str()).collect() }
 
@@ -74,7 +74,7 @@ fn github_notifications_that_need_the_user_are_told() {
 
 fn issue(number: u64, title: &str) -> Value {
     json!({ "number": number, "title": title, "html_url": format!("https://scm.example.com/team/app/pulls/{number}"), "updated_at": "2026-12-01T00:00:00Z",
-            "repository": { "full_name": "team/app" } })
+            "created_at": format!("2026-11-{number:02}T00:00:00Z"), "repository": { "full_name": "team/app" } })
 }
 
 /// A pretend Forgejo with one review, that one also a mention, and pull request 7 whose commit is in `state`.
@@ -105,22 +105,64 @@ fn forgejo_reviews_mentions_and_failed_checks_are_found() {
     );
     assert_eq!(f.items[2].text, "❌ Checks failed: “Mine” (team/app)");
     assert_eq!(f.items[2].link.as_deref(), Some("https://scm.example.com/team/app/pulls/7"));
+    assert!(f.items.iter().all(|i| i.waiting));
 }
 
 #[test]
-fn finished_checks_are_not_asked_about_again() {
+fn passed_checks_are_told_but_nothing_is_waiting() {
+    let (asked, state) = (RefCell::new(vec![]), RefCell::new("success"));
+    let f = forgejo(&server(&asked, &state), &mut Checks::default()).unwrap();
+    let passed = f.items.last().unwrap();
+    assert_eq!((passed.key.as_str(), passed.text.as_str(), passed.waiting), ("passed:abc", "✅ Checks passed: “Mine” (team/app)", false));
+    assert_eq!(passed.link.as_deref(), Some("https://scm.example.com/team/app/pulls/7"));
+    *state.borrow_mut() = "warning";
+    let f = forgejo(&server(&asked, &state), &mut Checks::default()).unwrap();
+    assert_eq!(f.items.len(), 2, "a warning is neither passed nor failed");
+}
+
+#[test]
+fn passed_checks_are_not_asked_about_again_but_failed_ones_may_be_re_run() {
     let (asked, state) = (RefCell::new(vec![]), RefCell::new("pending"));
     let mut checks = Checks::default();
     let mut round = || {
         asked.borrow_mut().clear();
         let f = forgejo(&server(&asked, &state), &mut checks).unwrap();
-        (asked.borrow().len(), f.items.iter().any(|i| i.key == "checks:abc"))
+        (asked.borrow().len(), f.items.get(2).map(|i| i.key.clone()))
     };
-    assert_eq!(round(), (6, false), "four searches, the pull request and its checks");
-    assert_eq!(round(), (5, false), "still running: only the checks again");
+    let (failed, passed) = (Some("checks:abc".to_string()), Some("passed:abc".to_string()));
+    assert_eq!(round(), (6, None), "four searches, the pull request and its checks");
+    assert_eq!(round(), (5, None), "still running: only the checks again");
     *state.borrow_mut() = "failure";
-    assert_eq!(round(), (5, true));
-    assert_eq!(round(), (4, true), "failed: remembered without asking");
+    assert_eq!(round(), (5, failed.clone()));
+    assert_eq!(round(), (5, failed));
+    *state.borrow_mut() = "success";
+    assert_eq!(round(), (5, passed.clone()), "re-run on the same commit");
+    assert_eq!(round(), (4, passed), "passed: remembered without asking");
+}
+
+#[test]
+fn an_older_pull_request_that_moves_up_does_not_tell_that_it_passed_long_ago() {
+    let state = RefCell::new("success");
+    let ask = |path: &str| {
+        Ok(match path.strip_prefix("/repos/team/app/pulls/") {
+            Some(n) => json!({ "head": { "sha": n } }),
+            None => json!({ "state": *state.borrow() }),
+        })
+    };
+    let mut checks = Checks::default();
+    let mut round = |numbers: &[u64]| {
+        let mine = numbers.iter().map(|&n| issue(n, "Mine")).collect();
+        let items = finished_checks(&ask, &mine, &mut checks).unwrap();
+        items.into_iter().map(|i| i.key).collect::<Vec<_>>()
+    };
+    assert_eq!(round(&[9, 8, 7]), ["passed:9", "passed:8", "passed:7"]);
+    assert_eq!(round(&[8, 7, 6]), ["passed:8", "passed:7"], "9 was merged, so 6 moved up");
+    assert_eq!(round(&[8, 7, 6]), ["passed:8", "passed:7"], "and it stays quiet");
+    assert_eq!(round(&[10, 8, 7]), ["passed:10", "passed:8", "passed:7"], "a new one is told");
+    *state.borrow_mut() = "failure";
+    assert_eq!(round(&[8, 7, 5]), ["passed:8", "passed:7", "checks:5"], "a failure still needs the user");
+    *state.borrow_mut() = "success";
+    assert_eq!(round(&[8, 7, 5]), ["passed:8", "passed:7", "passed:5"], "followed by now, so its re-run is told");
 }
 
 #[test]
@@ -145,6 +187,6 @@ fn odd_answers_are_skipped() {
     assert!(forgejo_items(&json!([{ "title": "no page" }, { "html_url": "javascript:x" }]), Why::Mentioned).is_empty());
     let mine = json!([{ "title": "no number" }, issue(8, "No commit")]);
     let ask = |_: &str| Ok(json!({}));
-    assert_eq!(failed_checks(&ask, &mine, &mut Checks::default()), Ok(vec![]));
+    assert_eq!(finished_checks(&ask, &mine, &mut Checks::default()), Ok(vec![]));
     assert!(!is_whole(&json!({ "message": "x" })) && !is_whole(&json!(vec![0; 20])) && is_whole(&json!([])));
 }

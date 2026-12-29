@@ -210,7 +210,7 @@ impl App {
             }
             Answer::ForgeAdded(account, result) => match result {
                 Ok(found) => {
-                    let (name, n) = (account.name(), found.items.len());
+                    let (name, n) = (account.name(), found.items.iter().filter(|i| i.waiting).count());
                     settings::add_forge(account);
                     s.refused.remove(&name);
                     let mut seen = Seen::default();

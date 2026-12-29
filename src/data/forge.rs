@@ -1,5 +1,5 @@
 //! News from GitHub and Forgejo (or Gitea) servers: reviews asked of the user, mentions, assignments and
-//! failed checks. GitHub's notifications say why they were sent; Forgejo's don't, so there the pull requests
+//! failed checks (on Forgejo, passed ones too). GitHub's notifications say why they were sent; Forgejo's don't, so there the pull requests
 //! and issues waiting for the user are looked up instead.
 
 use std::collections::{HashMap, HashSet};
@@ -58,13 +58,15 @@ impl ForgeAccount {
     }
 }
 
-/// Something waiting for the user.
+/// Something to tell the user.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Item {
     /// Tells it apart from the others.
     pub key: String,
     pub text: String,
     pub link: Option<String>,
+    /// It needs something from the user, unlike checks that passed.
+    pub waiting: bool,
 }
 
 /// What one check of an account found.
@@ -99,8 +101,19 @@ impl Seen {
 pub struct Checks {
     /// The latest commit of each pull request, by its page and when it last changed.
     heads: HashMap<String, (String, String)>,
-    /// Commits whose checks are done: whether they failed.
-    done: HashMap<String, bool>,
+    /// How the checks of each commit ended, for those that didn't fail.
+    done: HashMap<String, Outcome>,
+    /// When the newest pull request seen so far was made.
+    newest: String,
+}
+
+/// How a commit's checks ended.
+#[derive(Clone, Copy, PartialEq)]
+enum Outcome {
+    Failed,
+    Passed,
+    /// Nothing to tell: they passed with a warning, or before PawPal followed the pull request.
+    Quiet,
 }
 
 /// Asks the server what's waiting. Slow (several requests), so call it off the main thread.
@@ -155,7 +168,7 @@ fn github_item(n: &Value) -> Option<Item> {
         _ if matches!(reason, "ci_activity" | "approval_requested") => format!("{home}/actions"),
         _ => home,
     };
-    Some(Item { key: format!("{}:{reason}", n["id"].as_str()?), text, link: web_link(&link) })
+    Some(Item { key: format!("{}:{reason}", n["id"].as_str()?), text, link: web_link(&link), waiting: true })
 }
 
 /// Why something on Forgejo is waiting for the user.
@@ -178,8 +191,8 @@ fn forgejo(ask: &dyn Fn(&str) -> Result<Value, Failure>, checks: &mut Checks) ->
     }
     let mine = ask(&format!("/repos/issues/search?state=open&limit={CHECKED}&type=pulls&created=true"))?;
     // Reading checks takes a permission the rest doesn't, so without it they're just left out.
-    match failed_checks(ask, &mine, checks) {
-        Ok(failed) => found.items.extend(failed),
+    match finished_checks(ask, &mine, checks) {
+        Ok(finished) => found.items.extend(finished),
         Err(_) => found.complete = false,
     }
     Ok(found)
@@ -194,37 +207,48 @@ fn forgejo_items(list: &Value, why: Why) -> Vec<Item> {
             Why::Assigned => ("assigned", format!("📌 “{title}” was assigned to you ({repo})")),
             Why::Mentioned => ("mentioned", format!("💬 You were mentioned in “{title}” ({repo})")),
         };
-        Some(Item { key: format!("{key}:{link}"), text, link: Some(link) })
+        Some(Item { key: format!("{key}:{link}"), text, link: Some(link), waiting: true })
     };
     list.as_array().into_iter().flatten().filter_map(item).collect()
 }
 
-/// The pull requests in `mine` whose latest commit failed its checks.
-fn failed_checks(ask: &dyn Fn(&str) -> Result<Value, Failure>, mine: &Value, checks: &mut Checks) -> Result<Vec<Item>, Failure> {
+/// The pull requests in `mine` whose latest commit passed or failed its checks.
+fn finished_checks(ask: &dyn Fn(&str) -> Result<Value, Failure>, mine: &Value, checks: &mut Checks) -> Result<Vec<Item>, Failure> {
     let mut out = Vec::new();
-    let (mut heads, mut done) = (HashMap::new(), HashMap::new());
+    let (mut heads, mut done, mut newest) = (HashMap::new(), HashMap::new(), checks.newest.clone());
     for pr in mine.as_array().into_iter().flatten().take(CHECKED) {
         let (Some(repo), Some(number), Some(page)) = (pr["repository"]["full_name"].as_str(), pr["number"].as_u64(), pr["html_url"].as_str()) else { continue };
         let changed = pr["updated_at"].as_str().unwrap_or("").to_string();
+        let created = pr["created_at"].as_str().unwrap_or("");
+        // An older one that's only followed now because a newer one was closed.
+        let moved_up = !checks.heads.contains_key(page) && created <= checks.newest.as_str();
+        if created > newest.as_str() { newest = created.to_string() }
         let sha = match checks.heads.get(page).filter(|(at, _)| *at == changed) {
             Some((_, sha)) => sha.clone(),
             None => ask(&format!("/repos/{repo}/pulls/{number}"))?["head"]["sha"].as_str().unwrap_or("").to_string(),
         };
         if sha.is_empty() { continue }
         heads.insert(page.to_string(), (changed, sha.clone()));
-        let failed = match checks.done.get(&sha) {
-            Some(&failed) => failed,
+        let outcome = match checks.done.get(&sha) {
+            Some(&outcome) => outcome,
             None => match ask(&format!("/repos/{repo}/commits/{sha}/status"))?["state"].as_str() {
-                Some("failure" | "error") => true,
-                Some("success" | "warning") => false,
+                Some("failure" | "error") => Outcome::Failed,
+                Some("success") if !moved_up => Outcome::Passed,
+                Some("success" | "warning") => Outcome::Quiet,
                 // Still running, or no checks (yet).
                 _ => continue,
             },
         };
-        done.insert(sha.clone(), failed);
-        if failed { out.push(Item { key: format!("checks:{sha}"), text: format!("❌ Checks failed: “{}” ({repo})", title(&pr["title"])), link: web_link(page) }) }
+        // Failed ones are asked about again, since they may be re-run on the same commit.
+        if outcome != Outcome::Failed { done.insert(sha.clone(), outcome); }
+        let (key, what) = match outcome {
+            Outcome::Failed => ("checks", "❌ Checks failed"),
+            Outcome::Passed => ("passed", "✅ Checks passed"),
+            Outcome::Quiet => continue,
+        };
+        out.push(Item { key: format!("{key}:{sha}"), text: format!("{what}: “{}” ({repo})", title(&pr["title"])), link: web_link(page), waiting: outcome == Outcome::Failed });
     }
-    *checks = Checks { heads, done };
+    *checks = Checks { heads, done, newest };
     Ok(out)
 }
 
