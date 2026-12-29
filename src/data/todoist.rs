@@ -32,7 +32,7 @@ fn read_tasks(json: &str) -> Option<Vec<Task>> {
 
 /// A due date's time: `2026-12-01T09:00:00` is on the computer's clock, one ending in Z is UTC, and a date
 /// alone has none.
-fn due_time(date: &str) -> Option<f64> {
+pub(super) fn due_time(date: &str) -> Option<f64> {
     if let Ok(t) = DateTime::parse_from_rfc3339(date) { return Some(t.timestamp() as f64) }
     let t = NaiveDateTime::parse_from_str(date, "%Y-%m-%dT%H:%M:%S%.f").ok()?;
     Local.from_local_datetime(&t).earliest().map(|t| t.timestamp() as f64)

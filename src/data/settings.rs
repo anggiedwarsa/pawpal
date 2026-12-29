@@ -1,6 +1,6 @@
 //! User preferences, stored as JSON in the platform's config folder.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex, MutexGuard};
@@ -118,6 +118,8 @@ struct Prefs {
     reminders: bool,
     /// The API token for Todoist, when its tasks are told.
     todoist: Option<String>,
+    /// Plugins that are turned on, by folder, with the fingerprint of the files the user approved.
+    plugins: BTreeMap<String, String>,
     /// Ghostty's character cell (points), learned from its screen text since it doesn't report the caret.
     terminal_cell: Option<(f64, f64)>,
 }
@@ -156,6 +158,7 @@ impl Default for Prefs {
             town: None,
             reminders: false,
             todoist: None,
+            plugins: BTreeMap::new(),
             terminal_cell: None,
         }
     }
@@ -298,6 +301,14 @@ pub fn reminders() -> bool { prefs().reminders }
 pub fn set_reminders(v: bool) { update(|p| p.reminders = v) }
 pub fn todoist() -> Option<String> { prefs().todoist.clone() }
 pub fn set_todoist(v: Option<String>) { update(|p| p.todoist = v) }
+/// The fingerprint a plugin was approved with; None when it's off.
+pub fn plugin(id: &str) -> Option<String> { prefs().plugins.get(id).cloned() }
+pub fn set_plugin(id: &str, approved: Option<String>) {
+    update(|p| match approved {
+        Some(print) => { p.plugins.insert(id.to_string(), print); }
+        None => { p.plugins.remove(id); }
+    })
+}
 pub fn terminal_cell() -> Option<(f64, f64)> { prefs().terminal_cell }
 pub fn set_terminal_cell(v: Option<(f64, f64)>) { update(|p| p.terminal_cell = v) }
 

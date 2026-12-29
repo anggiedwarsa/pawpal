@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use tray_icon::menu::{CheckMenuItem, IsMenuItem, Menu, MenuId, MenuItem, PredefinedMenuItem, Submenu};
 
 use super::App;
+use crate::data::plugins::Plugin;
 use crate::data::settings::{self, Todo, WalkArea};
 use crate::data::skin::{Skin, ACTIONS};
 use crate::domain::Activity::{self, *};
@@ -77,6 +78,8 @@ pub enum Command {
     DisconnectTodoist,
     ToggleReminders,
     SetTown,
+    TogglePlugin(String),
+    OpenPlugins,
     WrapUp(Option<u32>),
     BreakEvery(u32),
     Bedtime(Option<u32>),
@@ -167,7 +170,7 @@ fn calendar_items(system: bool, linked: bool) -> Vec<Node> {
 
 /// Where news comes from. `claude` is whether Claude Code is connected (None: not installed), `forges` the names
 /// of the servers connected, and `reminders` whether the Reminders app is read (None: there isn't one).
-fn connection_items(claude: Option<bool>, forges: &[String], reminders: Option<bool>, todoist: bool, town: Option<&str>) -> Vec<Node> {
+fn connection_items(claude: Option<bool>, forges: &[String], reminders: Option<bool>, todoist: bool, town: Option<&str>, plugins: Vec<Node>) -> Vec<Node> {
     let mut m = Vec::new();
     if let Some(on) = claude { m.push(check("🤖 Claude Code", on, Command::ToggleClaude)) }
     if !forges.iter().any(|f| f == "GitHub") { m.push(item("🐙 Connect GitHub…", Command::ConnectGitHub)) }
@@ -179,6 +182,23 @@ fn connection_items(claude: Option<bool>, forges: &[String], reminders: Option<b
     m.push(Node::Sep);
     m.push(item(town.map_or("☔ Weather…".into(), |t| format!("☔ Weather: {t}…")), Command::SetTown));
     if town.is_some() { m.push(item("Weather data by Open-Meteo.com", Command::OpenPage("https://open-meteo.com/".into()))) }
+    m.push(Node::Sep);
+    m.push(sub("🧩 Plugins", plugins));
+    m
+}
+
+/// The plugins in the plugins folder; `on` tells whether one is turned on. One that can't be used says why.
+fn plugin_items(plugins: &[(String, Result<Plugin, String>)], on: impl Fn(&str) -> bool) -> Vec<Node> {
+    let mut m: Vec<Node> = plugins
+        .iter()
+        .map(|(id, p)| match p {
+            Ok(p) => check(p.name.clone(), on(id), Command::TogglePlugin(id.clone())),
+            Err(why) => note(shorten(&format!("⚠️ {id}: {why}"), MAX_NEWS)),
+        })
+        .collect();
+    if m.is_empty() { m.push(note("None yet: put one in the plugins folder")) }
+    m.push(Node::Sep);
+    m.push(item("Open Plugins Folder", Command::OpenPlugins));
     m
 }
 
@@ -417,7 +437,8 @@ impl App {
         let forges: Vec<String> = settings::forges().iter().map(|f| f.name()).collect();
         let reminders = platform::has_reminders().then(settings::reminders);
         let town = settings::town().map(|t| t.name);
-        let connections = connection_items(self.sources.claude, &forges, reminders, settings::todoist().is_some(), town.as_deref());
+        let plugins = plugin_items(&self.sources.plugins, |id| settings::plugin(id).is_some());
+        let connections = connection_items(self.sources.claude, &forges, reminders, settings::todoist().is_some(), town.as_deref(), plugins);
         m.push(sub("⚙️ Settings", settings_items(self.login_enabled, connections)));
         m.push(Node::Sep);
         if let Some(r) = &self.update { m.push(item(format!("⬆️ Update to PawPal {}…", r.version), Command::OpenPage(r.url.clone()))) }

@@ -30,6 +30,7 @@ chases balls and butterflies, eats from its bowl and keeps you company while you
   - 🐙 **GitHub** and 🦊 **Forgejo** (or Gitea, any number of servers): reviews asked of you, mentions, assignments and failed checks. GitHub needs a classic token with the `notifications` scope; Forgejo one that can read `issue` and `repository`. On Forgejo, checks are followed for your three newest open pull requests, and a pet also says when they pass.
   - ✅ **Apple Reminders** (macOS) and **Todoist**: a pet comes out when a task with a time is due, and today's tasks are listed under 📝 To-Dos. PawPal only reads them.
   - ☔ **Weather**: type your town for a heads-up up to two hours before rain or snow, and drops or flakes over the Dock while it's coming down. Weather data by [Open-Meteo.com](https://open-meteo.com/) (CC BY 4.0).
+  - 🧩 **Plugins**: small programs of your own that PawPal asks for news and tasks every few minutes. See [Make a plugin](#make-a-plugin).
   - **Anything else**: any script can have a pet say something with [`pawpal --say`](#tell-your-pet-something).
 - **Your own reminders**: tray menu → ⏰ Remind Me…, type what and when ("20 min", "1h 30m", "3:30 pm", up to a day ahead), and a pet comes out to tell you, the same way as for a calendar event. They survive a restart; cancel one from ⏰ Upcoming Reminders. Works on every platform.
 - **Break nudges**: after 50 minutes at the computer (or 25 or 90, or off, under ⚙️ Settings → 🧘 Break Reminders), a pet comes to the middle of the screen and suggests a stretch, some water or a breath away from the screen. Five minutes without touching the keyboard or mouse counts as a break, and nudges wait while something plays full screen.
@@ -128,6 +129,34 @@ cargo test; pawpal --say "Tests are done"
 `--open` is the web page that clicking the pet opens, and `--urgent` comes through focus time and calls instead of waiting.
 On macOS, `pawpal` is inside the app, so give it a short name first: `alias pawpal=/Applications/PawPal.app/Contents/MacOS/PawPal`.
 
+### Make a plugin
+
+A plugin is a folder with a `plugin.json` and a program in any language. Put it in the plugins folder (⚙️ Settings → 🔌 Connections → 🧩 Plugins → Open Plugins Folder), then turn it on in that menu:
+
+```json
+{ "name": "My Tracker", "run": ["python3", "tracker.py"], "every": 5 }
+```
+
+`run` is the program and its arguments: a file in the plugin's folder, or a program your system has. `every` is the minutes between runs.
+Each time, the program prints everything there is right now as JSON and exits:
+
+```json
+{
+  "news": [{ "id": "42", "text": "Build 42 failed", "link": "https://ci.example.com/42" }],
+  "tasks": [{ "id": "7", "title": "Send the report", "due": "2026-12-01T09:00:00", "link": "https://example.com/7" }]
+}
+```
+
+A pet tells each piece of news once, by its `id`; what's there when the plugin is turned on isn't news. `tasks` are today's, and are listed under 📝 To-Dos; a pet comes out for one whose `due` has a time. If something goes wrong, exit with an error and print why to stderr.
+
+**Only turn on plugins you trust**: they aren't sandboxed, so one can do anything you can on your computer. PawPal does make sure that only what you approved is run:
+
+- Plugins are off until you turn them on, after PawPal has shown you the exact command.
+- When any file in the folder changes, the plugin is turned off until you approve it again. Only its `data` folder may change, so a plugin keeps its token and what it remembers there, and shouldn't run code from it.
+- Commands never go through a shell, and nothing from outside becomes part of them. Folders with links, or with files that other people on the computer can change, are refused.
+- Plugins don't get PawPal's own tokens or most environment variables, and are stopped after 30 seconds.
+- What a plugin prints is only shown as text with the plugin's name in front, and only `http(s)` links can be opened.
+
 ### Make your own kind of pet
 
 Any animal, with its own lines, colours and skills, without changing any code: put a `pet.json` in the pet's folder
@@ -166,7 +195,7 @@ src/
 ├── render/              OpenGL drawing (femtovg) and text/emoji (cosmic-text)
 ├── engine/              the simulation: world, pet behavior, toy physics
 ├── domain/              pets, activities, species, props (plain data)
-├── data/                settings, clip library, clip and sprite-sheet importers
+├── data/                settings, clip library, clip and sprite-sheet importers, connections and plugins
 ├── platform/            per-OS code behind one API: macos.rs, windows.rs, linux.rs
 └── support.rs           geometry, colour and random helpers
 ```

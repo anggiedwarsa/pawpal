@@ -7,6 +7,7 @@ pub mod ical;
 pub mod inbox;
 pub mod pet_file;
 pub mod pet_share;
+pub mod plugins;
 pub mod settings;
 pub mod sheet_importer;
 pub mod skin;

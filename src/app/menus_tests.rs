@@ -123,14 +123,25 @@ fn the_calendar_menu_asks_for_a_link_where_there_is_no_calendar() {
 
 #[test]
 fn connections_offer_what_is_not_connected_yet() {
-    let t = titles(&connection_items(None, &[], None, false, None));
-    assert_eq!(t, ["🐙 Connect GitHub…", "🦊 Connect Forgejo…", "✅ Connect Todoist…", "☔ Weather…"], "no Claude Code or Reminders here");
-    let m = connection_items(Some(true), &["GitHub".into(), "scm.example.com".into()], Some(false), true, Some("Paris, France"));
+    let t = titles(&connection_items(None, &[], None, false, None, vec![]));
+    assert_eq!(t, ["🐙 Connect GitHub…", "🦊 Connect Forgejo…", "✅ Connect Todoist…", "☔ Weather…", "🧩 Plugins"], "no Claude Code or Reminders here");
+    let m = connection_items(Some(true), &["GitHub".into(), "scm.example.com".into()], Some(false), true, Some("Paris, France"), vec![]);
     assert!(m.contains(&check("🤖 Claude Code", true, Command::ToggleClaude)) && m.contains(&check("✅ Apple Reminders", false, Command::ToggleReminders)));
     assert!(m.contains(&item("✖ Disconnect scm.example.com", Command::DisconnectForge("scm.example.com".into()))));
     let t = titles(&m);
     assert!(!t.contains(&"🐙 Connect GitHub…".to_string()) && t.contains(&"🦊 Connect Forgejo…".to_string()), "there can be several Forgejo servers");
     assert!(t.contains(&"✖ Disconnect Todoist".to_string()) && t.contains(&"☔ Weather: Paris, France…".to_string()) && t.contains(&"Weather data by Open-Meteo.com".to_string()));
+}
+
+#[test]
+fn plugins_can_be_turned_on_and_broken_ones_say_why() {
+    let good = |name: &str| Ok(serde_json::from_value::<Plugin>(serde_json::json!({ "name": name, "run": ["x"] })).unwrap());
+    let found = [("a".to_string(), good("Tasks")), ("b".to_string(), good("Builds")), ("c".to_string(), Err("it has no plugin.json".to_string()))];
+    let folder = [Node::Sep, item("Open Plugins Folder", Command::OpenPlugins)];
+    let mut expected = vec![check("Tasks", false, Command::TogglePlugin("a".into())), check("Builds", true, Command::TogglePlugin("b".into())), note("⚠️ c: it has no plugin.json")];
+    expected.extend(folder);
+    assert_eq!(plugin_items(&found, |id| id == "b"), expected);
+    assert_eq!(titles(&plugin_items(&[], |_| true)), ["None yet: put one in the plugins folder", "Open Plugins Folder"]);
 }
 
 #[test]

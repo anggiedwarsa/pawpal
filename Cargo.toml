@@ -31,6 +31,8 @@ global-hotkey = "0.9"
 rrule = "0.14"
 chrono = "0.4"
 chrono-tz = "0.10"
+# Tells whether a plugin's files are still the ones the user approved.
+sha2 = "0.11"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"

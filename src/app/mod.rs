@@ -32,6 +32,7 @@ use menus::{Command, Node};
 use pointer::Pointer;
 
 use crate::data::pet_file;
+use crate::data::plugins;
 use crate::data::settings::{self, PetSave};
 use crate::data::skin::{self, Skin};
 use crate::data::updates::{self, Release};
@@ -894,6 +895,11 @@ impl App {
             Command::DisconnectTodoist => self.disconnect_todoist(),
             Command::ToggleReminders => self.toggle_reminders(),
             Command::SetTown => self.set_town(),
+            Command::TogglePlugin(id) => self.toggle_plugin(&id),
+            Command::OpenPlugins => {
+                let _ = std::fs::create_dir_all(plugins::root());
+                platform::open(plugins::root());
+            }
             Command::WrapUp(h) => settings::set_wrap_up(h),
             Command::BreakEvery(n) => settings::set_break_every(n),
             Command::Bedtime(h) => {

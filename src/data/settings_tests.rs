@@ -84,6 +84,15 @@ fn connections_are_saved_where_only_the_user_can_read_them() {
 }
 
 #[test]
+fn a_plugin_is_off_until_it_is_approved() {
+    assert_eq!(plugin("mine"), None);
+    set_plugin("mine", Some("abc".into()));
+    assert_eq!(plugin("mine").as_deref(), Some("abc"));
+    set_plugin("mine", None);
+    assert_eq!(plugin("mine"), None);
+}
+
+#[test]
 fn todos_are_saved() {
     set_todos(vec![Todo { id: 1, text: "Send invoice".into() }]);
     assert_eq!(todos(), vec![Todo { id: 1, text: "Send invoice".into() }]);

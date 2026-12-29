@@ -1,13 +1,14 @@
-//! News from outside: programs that use `pawpal --say`, Claude Code, GitHub and Forgejo, the weather and to-do
-//! apps. Each is asked now and then in a short-lived thread, and only while the user is at the computer, so
+//! News from outside: programs that use `pawpal --say`, Claude Code, GitHub and Forgejo, the weather, to-do
+//! apps and plugins. Each is asked now and then in a short-lived thread, and only while the user is at the computer, so
 //! nothing runs in between.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::mpsc::{self, Receiver, Sender};
 
 use super::workday::ACTIVE;
 use super::{now_secs, App};
 use crate::data::forge::{self, Checks, Findings, ForgeAccount, Seen};
+use crate::data::plugins::{self, Output, Plugin, Trouble};
 use crate::data::settings;
 use crate::data::weather::{self, Town};
 use crate::data::web::Failure;
@@ -26,6 +27,8 @@ const REMINDERS_EVERY: f64 = 2.0 * 60.0;
 const FORECAST_LASTS: f64 = 2.0 * weather::REFRESH_EVERY;
 /// How long a due task is worth saying (seconds).
 const TASK_LASTS: f64 = 10.0 * 60.0;
+/// A plugin that fails this many times in a row is mentioned; fewer may just be the network.
+const FAILS_TOLD: u32 = 3;
 
 const GITHUB_HELP: &str = "Paste a personal access token (classic) with only the “notifications” scope.\n\nMake one on GitHub: Settings → Developer settings → Personal access tokens → Tokens (classic). GitHub doesn't let fine-grained tokens read notifications.";
 const FORGEJO_HELP: &str = "Your Forgejo (or Gitea) server's address, such as codeberg.org";
@@ -42,6 +45,9 @@ enum Answer {
     Reminders(Vec<Task>),
     Town(Result<Option<Town>, ()>),
     Weather(Town, Option<Forecast>),
+    Plugin { id: String, name: String, result: Result<Output, Trouble> },
+    /// The first run of a plugin the user just approved, with the fingerprint of its files.
+    PluginAdded { id: String, name: String, approved: String, result: Result<Output, Trouble> },
 }
 
 pub struct Sources {
@@ -53,6 +59,15 @@ pub struct Sources {
     next_todoist: f64,
     next_reminders: f64,
     next_weather: f64,
+    next_scan: f64,
+    next_plugin: HashMap<String, f64>,
+    /// What's in the plugins folder, turned on or not.
+    pub(super) plugins: Vec<(String, Result<Plugin, String>)>,
+    /// By plugin, in a fixed order so the menu doesn't change by itself.
+    plugin_tasks: BTreeMap<String, Vec<Task>>,
+    plugin_seen: HashMap<String, Seen>,
+    /// How many times in a row each plugin failed.
+    plugin_fails: HashMap<String, u32>,
     seen: HashMap<String, Seen>,
     checks: HashMap<String, Checks>,
     /// Accounts whose token was turned down, so it's said once.
@@ -80,6 +95,12 @@ impl Default for Sources {
             next_todoist: 0.0,
             next_reminders: 0.0,
             next_weather: 0.0,
+            next_scan: 0.0,
+            next_plugin: HashMap::new(),
+            plugins: Vec::new(),
+            plugin_tasks: BTreeMap::new(),
+            plugin_seen: HashMap::new(),
+            plugin_fails: HashMap::new(),
             seen: HashMap::new(),
             checks: HashMap::new(),
             refused: HashSet::new(),
@@ -97,7 +118,7 @@ fn claude_connected() -> Option<bool> { claude_code::is_installed().then(|| clau
 
 impl Sources {
     /// Today's tasks from every to-do app.
-    pub(super) fn tasks(&self) -> impl Iterator<Item = &Task> { self.todoist.iter().chain(&self.reminders) }
+    pub(super) fn tasks(&self) -> impl Iterator<Item = &Task> { self.todoist.iter().chain(&self.reminders).chain(self.plugin_tasks.values().flatten()) }
 
     /// Rain or snow coming down right now.
     pub(super) fn touch(&self) -> Option<Touch> {
@@ -146,6 +167,50 @@ impl Sources {
                 });
             }
         }
+        if now >= self.next_scan {
+            self.next_scan = now + plugins::SCAN_EVERY;
+            self.plugins = plugins::scan(&plugins::root());
+        }
+        for (id, p) in &self.plugins {
+            let (Ok(p), Some(approved)) = (p, settings::plugin(id)) else { continue };
+            if now < self.next_plugin.get(id).copied().unwrap_or(0.0) { continue }
+            self.next_plugin.insert(id.clone(), now + p.every());
+            let (id, name) = (id.clone(), p.name.clone());
+            self.ask(move || {
+                let result = plugins::run(&plugins::root().join(&id), &approved, plugins::TIME_LIMIT);
+                Answer::Plugin { id, name, result }
+            });
+        }
+    }
+
+    fn heard_plugin(&mut self, id: String, name: &str, result: Result<Output, Trouble>, now: f64) {
+        match result {
+            Ok(out) => {
+                self.plugin_fails.remove(&id);
+                for i in self.plugin_seen.entry(id.clone()).or_default().fresh(out.news) {
+                    self.news.add(Notice { text: i.text, link: i.link, at: now, ..Default::default() });
+                }
+                self.plugin_tasks.insert(id, out.tasks);
+            }
+            Err(Trouble::Changed) => {
+                self.forget_plugin(&id);
+                self.say(format!("🧩 {name}'s files changed, so I turned it off. If that was you, turn it on again under Settings → Connections → Plugins"), now);
+            }
+            Err(Trouble::Failed(why)) => {
+                let fails = self.plugin_fails.entry(id).or_default();
+                *fails += 1;
+                if *fails == FAILS_TOLD { self.say(format!("🧩 {name} isn't working: {why}"), now) }
+            }
+        }
+    }
+
+    /// Turns a plugin off.
+    fn forget_plugin(&mut self, id: &str) {
+        settings::set_plugin(id, None);
+        self.next_plugin.remove(id);
+        self.plugin_tasks.remove(id);
+        self.plugin_seen.remove(id);
+        self.plugin_fails.remove(id);
     }
 
     /// An account's token was turned down: says so, the first time.
@@ -174,7 +239,7 @@ impl App {
         let s = &mut self.sources;
         if !away {
             s.ask_around(now);
-            if let Some(t) = s.due.due(s.todoist.iter().chain(&s.reminders), now) {
+            if let Some(t) = s.due.due(s.todoist.iter().chain(&s.reminders).chain(s.plugin_tasks.values().flatten()), now) {
                 s.news.add(Notice { text: due_text(&t.title), link: t.link.clone(), urgent: true, at: now, until: Some(now + TASK_LASTS) });
             }
         }
@@ -252,7 +317,49 @@ impl App {
                 if let Some(f) = forecast { s.heard_weather(f, now) }
                 self.read_clock();
             }
+            // Turned off while it was running.
+            Answer::Plugin { id, .. } if settings::plugin(&id).is_none() => {}
+            Answer::Plugin { id, name, result } => s.heard_plugin(id, &name, result, now),
+            Answer::PluginAdded { id, name, approved, result: Ok(out) } => {
+                settings::set_plugin(&id, Some(approved));
+                s.next_plugin.insert(id.clone(), now + plugins::SCAN_EVERY);
+                s.heard_plugin(id, &name, Ok(out), now);
+                self.world.tell(&format!("{name} is on! 🧩"));
+            }
+            Answer::PluginAdded { name, result: Err(e), .. } => {
+                let why = match e {
+                    Trouble::Changed => "its files changed just now".into(),
+                    Trouble::Failed(why) => why,
+                };
+                platform::alert(&format!("Couldn't turn on “{name}”"), &format!("{why}."), &["OK"], true);
+            }
         }
+    }
+
+    /// Turns a plugin off, or on once the user has approved it and it has run without trouble.
+    pub(super) fn toggle_plugin(&mut self, id: &str) {
+        let dir = plugins::root().join(id);
+        if settings::plugin(id).is_some() {
+            self.sources.forget_plugin(id);
+            self.world.tell("Okay, no more news from that plugin 🧩");
+            return;
+        }
+        // The fingerprint comes first: if the files change while the user is reading, it won't run.
+        let (approved, p) = match plugins::fingerprint(&dir).and_then(|f| Ok((f, Plugin::load(&dir)?))) {
+            Ok(x) => x,
+            Err(why) => { platform::alert("That plugin can't be used", &format!("{id}: {why}."), &["OK"], true); return }
+        };
+        let text = format!(
+            "A plugin is a program that can do anything you can on this computer, such as reading your files. Only turn on one that you wrote or that comes from someone you trust.\n\nPawPal will run this every {} minutes:\n{}\n\nIn the folder:\n{}\n\nIf its files change, PawPal turns it off until you've approved it again.",
+            (p.every() / 60.0).round(), p.command(), dir.display()
+        );
+        // Cancel has to come last: closing the dialog counts as the last button on Linux and Windows.
+        if platform::alert(&format!("Turn on “{}”?", p.name), &text, &["Turn On", "Cancel"], false) != Some(0) { return }
+        let (id, name) = (id.to_string(), p.name);
+        self.sources.ask(move || {
+            let result = plugins::run(&dir, &approved, plugins::TIME_LIMIT);
+            Answer::PluginAdded { id, name, approved, result }
+        });
     }
 
     /// To-dos jotted down here and today's tasks from to-do apps.
