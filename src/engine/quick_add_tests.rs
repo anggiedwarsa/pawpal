@@ -79,6 +79,15 @@ fn a_phrase_alone_gives_its_time() {
 }
 
 #[test]
+fn an_exact_time_must_be_one_a_reminder_can_be_set_for() {
+    let minutes = |s: &str| exact(s, &now()).map(|t| (t - now().timestamp() as f64) / 60.0);
+    assert_eq!(minutes("2026-12-29 14:50"), Some(35.0));
+    assert_eq!(minutes("2026-12-30 09:00"), Some(18.75 * 60.0));
+    assert_eq!(minutes("2026-12-29 14:14"), Some(-1.0), "the minute turned while waiting for the answer");
+    for no in ["2026-12-29 14:00", "2025-12-30 09:00", "2027-06-01 09:00", "2026-12-32 09:00", "tomorrow 9am", ""] { assert_eq!(minutes(no), None, "{no:?}") }
+}
+
+#[test]
 fn the_clocks_going_forward_or_back_do_not_shift_it() {
     // In Paris, March 28, 2027, 2:00 to 3:00 doesn't exist.
     let now = chrono_tz::Europe::Paris.with_ymd_and_hms(2027, 3, 27, 14, 0, 0).unwrap();

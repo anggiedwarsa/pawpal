@@ -1,7 +1,7 @@
 //! Reads one line such as "call Budi tomorrow 9am" into what to remember and when. The time can come first or
 //! last; without one, it's something for the to-do list.
 
-use chrono::{DateTime, Datelike, Days, Duration, TimeZone, Timelike};
+use chrono::{DateTime, Datelike, Days, Duration, NaiveDateTime, TimeZone, Timelike};
 
 use super::alarms::{clock_time, delay};
 
@@ -165,10 +165,21 @@ fn clock(words: &[&str]) -> Option<Clock> {
     Some(Clock { hour: clock_time(&text)?, loose: if half { Loose::No } else { Loose::Written } })
 }
 
+/// The moment "2026-12-30 09:00" is on the user's clock, when a reminder can be set for it. The minute that has
+/// just begun still counts.
+pub fn exact<T: TimeZone>(written: &str, now: &DateTime<T>) -> Option<f64> {
+    let at = moment(now, NaiveDateTime::parse_from_str(written, "%Y-%m-%d %H:%M").ok()?)?;
+    let ahead = at - now.timestamp() as f64;
+    (-60.0..=FURTHEST as f64 * 86400.0).contains(&ahead).then_some(at)
+}
+
 /// `hour` on the clock, `days` from now.
 fn on<T: TimeZone>(now: &DateTime<T>, days: u32, hour: f64) -> Option<f64> {
     let minutes = (hour * 60.0).round() as u32;
-    let t = now.date_naive().checked_add_days(Days::new(days as u64))?.and_hms_opt(minutes / 60, minutes % 60, 0)?;
+    moment(now, now.date_naive().checked_add_days(Days::new(days as u64))?.and_hms_opt(minutes / 60, minutes % 60, 0)?)
+}
+
+fn moment<T: TimeZone>(now: &DateTime<T>, t: NaiveDateTime) -> Option<f64> {
     // An hour that's skipped when the clocks go forward: the one after it.
     let local = |t| now.timezone().from_local_datetime(&t).earliest();
     Some(local(t).or_else(|| local(t + Duration::hours(1)))?.timestamp() as f64)

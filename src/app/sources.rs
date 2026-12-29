@@ -55,7 +55,7 @@ enum Answer {
     /// The first run of a plugin the user just approved, with the fingerprint of its files.
     PluginAdded { id: String, name: String, approved: String, result: Result<Output, Trouble> },
     /// Claude's answer to the user's question, or why there isn't one.
-    Claude(Result<String, String>),
+    Claude(Result<claude::Answer, String>),
 }
 
 pub struct Sources {

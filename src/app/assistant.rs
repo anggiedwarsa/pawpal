@@ -8,7 +8,7 @@ use super::{now_secs, App};
 use crate::data::settings::{self, Todo};
 use crate::data::{claude, ical};
 use crate::domain::Activity::{Petted, Remind};
-use crate::domain::CalendarEvent;
+use crate::domain::{shorten, CalendarEvent};
 use crate::engine::alarms::{alarm_text, clock_label, take_due, Alarm};
 use crate::engine::assistant::Day;
 use crate::engine::quick_add;
@@ -26,7 +26,7 @@ const MAX_TODO: usize = 80;
 const NEXT_LASTS: f64 = 12.0;
 const PETTED_LASTS: f64 = 6.0;
 
-const ASK_HELP: &str = "Your pet can answer questions such as “Am I free at 3?” or “What's on tomorrow?”, using the Claude Code on this computer.\n\nEach time you ask, your question goes to Claude with the names, times and places of your events in the next week, today's tasks, your to-dos and reminders, and the forecast. Nothing is sent when you don't ask, and meeting links never are.\n\nIt uses your Claude Code sign-in, so each question counts a little towards your usage there. Claude can't open files or run anything for this.";
+const ASK_HELP: &str = "Your pet can answer questions such as “Am I free at 3?” or “What's on tomorrow?”, and set reminders you ask for, using the Claude Code on this computer.\n\nEach time you ask, your question goes to Claude with the names, times and places of your events in the next week, today's tasks, your to-dos and reminders, and the forecast. Nothing is sent when you don't ask, and meeting links never are.\n\nIt uses your Claude Code sign-in, so each question counts a little towards your usage there. Claude can't open files or run anything for this.";
 
 #[derive(Default)]
 pub struct Assistant {
@@ -167,24 +167,54 @@ impl App {
         self.add_alarm(a.text, at);
     }
 
-    /// "💬 Ask About My Day…".
+    /// "💬 Ask Your Pet…": a question about the day, or something to be reminded of.
     pub(super) fn ask_pet(&mut self) {
         if !settings::ask_claude() && !self.allow_asking() { return }
         if self.assistant.asking { return self.reply("Hold on, I'm still thinking about the last one 🤔", 4.0) }
-        let Some(question) = platform::prompt_text("PawPal", "What would you like to know about your day?", "") else { return };
+        let message = "Ask about your day, or for a reminder.\n\nFor example: am I free at 3? Or: remind me 10 minutes before my next meeting.";
+        let Some(question) = platform::prompt_text("PawPal", message, "") else { return };
         if question.trim().is_empty() { return }
         let events = self.has_calendar().then(|| self.calendar_events(ical::LOOK_AHEAD));
         let town = settings::town().map(|t| t.name);
         let local = |t: f64| Local.timestamp_opt(t as i64, 0).single().map_or(String::new(), |t| t.format("%a %Y-%m-%d %H:%M").to_string());
-        let about = claude::about(&self.day(events.as_deref()), now_secs() + ical::LOOK_AHEAD, town.as_deref(), local);
+        let told = self.snoozable().map(|a| a.text.trim());
+        let about = claude::about(&self.day(events.as_deref()), now_secs() + ical::LOOK_AHEAD, told, town.as_deref(), local);
         self.assistant.asking = true;
         self.reply("Hmm, let me think… 🤔", 10.0);
         self.sources.ask_claude(question, about);
     }
 
-    pub(super) fn heard_claude(&mut self, answer: Result<String, String>) {
+    pub(super) fn heard_claude(&mut self, answer: Result<claude::Answer, String>) {
         self.assistant.asking = false;
-        self.assistant.answer = Some(answer.map_or_else(|e| format!("🙀 {e}"), |a| format!("💬 {a}")));
+        self.assistant.answer = Some(match answer {
+            Ok(a) => {
+                let said = (!a.text.is_empty()).then(|| format!("💬 {}", a.text));
+                said.into_iter().chain(self.set_wanted(a.reminders)).collect::<Vec<_>>().join("\n")
+            }
+            Err(e) => format!("🙀 {e}"),
+        });
+    }
+
+    /// Sets the reminders asked for through Claude, and gives a line on each. Those lines are PawPal's own, so
+    /// they're right whatever the answer says.
+    fn set_wanted(&mut self, wanted: Vec<claude::Wanted>) -> Vec<String> {
+        if wanted.is_empty() { return vec![] }
+        let (now, hour) = (now_secs(), platform::local_hour());
+        let mut alarms = settings::alarms();
+        let mut lines = Vec::new();
+        for (i, w) in wanted.into_iter().enumerate() {
+            let Some(at) = quick_add::exact(&w.when, &Local::now()) else {
+                lines.push(format!("🙀 I can't set a reminder for {}", shorten(&w.when, 20)));
+                continue;
+            };
+            lines.push(format!("⏰ {}: {}", clock_label(at, now, hour), w.text));
+            // The one told last is put off by this, so it's not there to snooze anymore.
+            if let Some((a, _)) = self.assistant.told.take_if(|(a, _)| a.text.trim().eq_ignore_ascii_case(&w.text)) { self.world.stop_telling(&due_text(&a)) }
+            alarms.push(Alarm { id: (now * 1000.0) as u64 + i as u64, text: w.text, at });
+        }
+        settings::set_alarms(alarms);
+        self.build_tray();
+        lines
     }
 
     /// Claude's answer, once a pet can tell it.

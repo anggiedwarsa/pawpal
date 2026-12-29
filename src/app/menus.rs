@@ -413,7 +413,7 @@ impl App {
                 m.push(sub(format!("💤 Snooze {what}"), snooze_items()));
             }
             m.push(item(with_key("👉 What's Next?", self.hotkey_label(super::NEXT_KEY)), Command::WhatsNext));
-            if self.sources.claude.is_some() { m.push(item("💬 Ask About My Day…", Command::AskPet)) }
+            if self.sources.claude.is_some() { m.push(item("💬 Ask Your Pet…", Command::AskPet)) }
             m.push(item(with_key("➕ Quick Add…", self.hotkey_label(super::ADD_KEY)), Command::QuickAdd));
             m.push(item("⏰ Remind Me…", Command::RemindMe));
             m.push(item("📝 Jot It Down…", Command::JotDown));
