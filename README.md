@@ -2,9 +2,13 @@
 
 # 🐾 PawPal
 
-A free, realistic desktop pet that lives on your **Dock** (macOS) or **taskbar** (Windows, Linux).
+**Your own cat on your desktop, looking after your day: meetings, tasks, focus and weather.**
+
+PawPal is a free, realistic desktop pet that lives on your **Dock** (macOS) or **taskbar** (Windows, Linux).
 Import short clips of your own cat. PawPal cuts the cat out of the background, and it walks, naps,
-chases balls and butterflies, eats from its bowl and keeps you company while you work.
+chases balls and butterflies, eats from its bowl and keeps you company while you work. It's a personal
+assistant too: it tells you about your day in the morning, comes to get you before a meeting and remembers
+what you ask it to.
 
 ## Features
 
@@ -68,7 +72,7 @@ On Wayland sessions PawPal runs through XWayland, because Wayland doesn't let ap
 
 Ready-to-install builds are on the [Releases page](https://github.com/anggiedwarsa/pawpal/releases/latest):
 
-- **macOS** (Apple silicon and Intel): `PawPal-<version>-macOS.dmg`. Drag PawPal into Applications. The app isn't notarized yet, so the first time right-click it → **Open**.
+- **macOS** (Apple silicon and Intel): `PawPal-<version>-macOS.dmg`. Drag PawPal into Applications. The app isn't notarized yet, so macOS blocks it the first time: open it once and close the warning, then go to System Settings → Privacy & Security, scroll down to Security and click **Open Anyway** (it stays there for about an hour). You only do this once.
 - **Windows** (10/11, 64-bit): `PawPal-<version>-Windows-Setup.exe`. Installs for your user, no admin needed.
 - **Linux**: `pawpal_<version>_amd64.deb` (`sudo apt install ./pawpal_<version>_amd64.deb`), or the `.tar.gz` for other distributions.
 
@@ -209,3 +213,5 @@ cargo test                                         # unit tests
 cargo check --target x86_64-pc-windows-msvc        # type-check Windows from any OS
 cargo check --target x86_64-unknown-linux-gnu      # type-check Linux from any OS
 ```
+
+GitHub Actions runs the tests on all three systems for every pull request (`.github/workflows/test.yml`).
