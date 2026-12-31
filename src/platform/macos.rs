@@ -497,8 +497,8 @@ pub fn prompt_text(title: &str, message: &str, default: &str) -> Option<String> 
         "text returned of (display dialog \"{}\" with title \"{}\" default answer \"{}\" buttons {{\"Cancel\", \"OK\"}} default button \"OK\")",
         q(message), q(title), q(default)
     );
-    // Activated first, so that one opened by a shortcut gets the keyboard while another app is in front.
-    let out = Command::new("osascript").args(["-e", "activate", "-e", &script]).output().ok()?;
+    // No `activate` first: it waits 2 seconds, and `display dialog` takes the keyboard by itself.
+    let out = Command::new("osascript").args(["-e", &script]).output().ok()?;
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim_end_matches('\n').to_string())
 }
 
